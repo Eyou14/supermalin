@@ -1,24 +1,47 @@
 import React, { useState, useEffect } from "react";
-import { ArrowRight, ShieldCheck, Zap, Package, RotateCcw, Cpu, Shirt, Home, Headphones, Gamepad2 } from "lucide-react";
+import { ArrowRight, Bell, Camera, Gavel, Package, RotateCcw, ShieldCheck, Sparkles, Truck } from "lucide-react";
 import { motion } from "motion/react";
-import { useNavigate } from "react-router";
 import { projectId, publicAnonKey } from '/utils/supabase/info';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 
-const CATEGORIES = [
-  { icon: Cpu,        label: "Téléphonie",   slug: "telephonie",   color: "bg-blue-500/20 text-blue-300 border-blue-500/30" },
-  { icon: Home,       label: "Informatique", slug: "informatique", color: "bg-purple-500/20 text-purple-300 border-purple-500/30" },
-  { icon: Headphones, label: "Audio / Vidéo",slug: "audio-video",  color: "bg-pink-500/20 text-pink-300 border-pink-500/30" },
-  { icon: Gamepad2,   label: "Gaming",       slug: "gaming",       color: "bg-green-500/20 text-green-300 border-green-500/30" },
+/** Texte affiché si aucun message n'est configuré dans l'admin (Personnalisation). */
+const DEFAULT_BANNER = 'Nouveaux lots chaque semaine';
+
+/** Les 3 étapes illustrées à droite du hero : d'où viennent les bonnes affaires. */
+const LOT_JOURNEY = [
+  {
+    icon: Gavel,
+    step: '01',
+    title: 'Lot remporté aux enchères',
+    text: 'Liquidations, fins de série, surplus d’entreprises en Europe',
+    tone: 'from-orange-500 to-amber-500',
+  },
+  {
+    icon: Camera,
+    step: '02',
+    title: 'Trié et photographié',
+    text: 'Photos réelles, état décrit honnêtement',
+    tone: 'from-sky-500 to-blue-600',
+  },
+  {
+    icon: Sparkles,
+    step: '03',
+    title: 'En ligne ici en premier',
+    text: 'Avant nos autres canaux, au meilleur prix',
+    tone: 'from-emerald-500 to-green-600',
+  },
+];
+
+const TRUST = [
+  { icon: Camera,      label: 'Photos réelles',    sub: 'État décrit lot par lot' },
+  { icon: ShieldCheck, label: 'Paiement sécurisé', sub: 'Stripe — CB, Apple Pay' },
+  { icon: Truck,       label: 'Livraison offerte', sub: 'Dès 50 € d’achat' },
+  { icon: RotateCcw,   label: 'Retours 14 jours',  sub: 'Satisfait ou remboursé' },
 ];
 
 export const Hero = ({ onNavigate }: { onNavigate: (page: string) => void }) => {
-  const navigate = useNavigate();
-  const [bannerMessages, setBannerMessages] = useState({
-    message1: 'Derniers arrivages : +250 produits cette semaine',
-    message2: '120 MacBook Pro M3'
-  });
+  const [banner, setBanner] = useState({ message1: DEFAULT_BANNER, message2: '' });
 
   useEffect(() => {
     const loadBannerMessages = async () => {
@@ -28,12 +51,10 @@ export const Hero = ({ onNavigate }: { onNavigate: (page: string) => void }) => 
         });
         if (response.ok) {
           const config = await response.json();
-          if (config.bannerMessage1 || config.bannerMessage2) {
-            setBannerMessages({
-              message1: config.bannerMessage1 || 'Derniers arrivages : +250 produits cette semaine',
-              message2: config.bannerMessage2 || '120 MacBook Pro M3'
-            });
-          }
+          setBanner({
+            message1: config.bannerMessage1 || DEFAULT_BANNER,
+            message2: config.bannerMessage2 || '',
+          });
         }
       } catch (error) {
         console.error('Error loading banner messages:', error);
@@ -42,155 +63,149 @@ export const Hero = ({ onNavigate }: { onNavigate: (page: string) => void }) => 
     loadBannerMessages();
   }, []);
 
+  const scrollToAlerts = () => {
+    document.getElementById('alertes')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   return (
-    <div className="relative bg-gray-900 overflow-hidden min-h-[420px] md:min-h-[540px]">
-      {/* Blobs d'arrière-plan */}
+    <section className="relative bg-gray-950 overflow-hidden">
+      {/* Fond : halos + trame discrète */}
       <div className="absolute inset-0 pointer-events-none">
-        <div className="absolute top-0 -left-8 w-96 h-96 bg-orange-700/20 rounded-full blur-3xl" />
-        <div className="absolute bottom-0 left-1/4 w-72 h-72 bg-blue-800/20 rounded-full blur-3xl" />
-      </div>
-
-      {/* Hero image — Desktop, positionnée en arrière-plan à droite */}
-      <div className="hidden lg:block absolute top-0 right-0 w-[50%] h-full">
-        {/* Fondu gauche fort pour blend avec le texte */}
-        <div className="absolute inset-y-0 left-0 w-2/3 bg-gradient-to-r from-gray-900 via-gray-900/80 to-transparent z-10" />
-        {/* Fondu bas subtil */}
-        <div className="absolute bottom-0 left-0 right-0 h-32 bg-gradient-to-t from-gray-900/60 to-transparent z-10" />
-        {/* Fondu haut subtil */}
-        <div className="absolute top-0 left-0 right-0 h-20 bg-gradient-to-b from-gray-900/40 to-transparent z-10" />
-
-        <motion.img
-          initial={{ opacity: 0, scale: 1.04 }}
-          animate={{ opacity: 1, scale: 1 }}
-          transition={{ duration: 1.2, ease: "easeOut" }}
-          src="https://images.unsplash.com/photo-1517336714731-489689fd1ca8?q=80&w=1400&auto=format&fit=crop"
-          className="w-full h-full object-cover object-center"
-          alt="MacBook et iPhone — SuperMalin"
+        <div className="absolute -top-24 -left-24 w-[28rem] h-[28rem] bg-orange-600/25 rounded-full blur-3xl" />
+        <div className="absolute bottom-[-8rem] right-[-4rem] w-[26rem] h-[26rem] bg-amber-500/10 rounded-full blur-3xl" />
+        <div
+          className="absolute inset-0 opacity-[0.07]"
+          style={{
+            backgroundImage: 'radial-gradient(circle at 1px 1px, white 1px, transparent 0)',
+            backgroundSize: '28px 28px',
+          }}
         />
-
-        {/* Badge arrivage flottant — discret et épuré */}
-        <motion.div
-          initial={{ opacity: 0, y: 16 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.9, duration: 0.5 }}
-          className="absolute top-12 left-12 z-20 bg-white/90 backdrop-blur-md px-4 py-3 rounded-2xl shadow-xl flex items-center gap-3"
-        >
-          <div className="w-8 h-8 bg-orange-100 rounded-xl flex items-center justify-center shrink-0">
-            <Package size={16} className="text-orange-600" />
-          </div>
-          <div>
-            <p className="text-[9px] text-gray-400 font-bold uppercase tracking-widest">Nouveau lot</p>
-            <p className="text-xs font-black text-gray-900">{bannerMessages.message2}</p>
-          </div>
-        </motion.div>
       </div>
 
-      {/* Contenu texte */}
-      <div className="container mx-auto px-4 relative z-10 pt-10 pb-10 md:pt-24 md:pb-20">
-        <div className="lg:max-w-[54%]">
-          {/* Badge arrivage */}
-          <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-            className="inline-flex items-center gap-2 bg-orange-600/15 border border-orange-500/25 text-orange-400 px-4 py-1.5 rounded-full text-sm font-bold mb-6"
-          >
-            <Zap size={14} />
-            <span>{bannerMessages.message1}</span>
-          </motion.div>
-
-          {/* Titre */}
-          <motion.h1
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.1 }}
-            className="text-4xl md:text-5xl lg:text-[3.25rem] font-extrabold text-white leading-tight mb-5"
-          >
-            Déstockage{" "}
-            <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 to-amber-400">
-              Multi-Catégories
-            </span>
-            <br />
-            <span className="text-gray-300 font-bold text-3xl md:text-4xl">
-              Arrivages & Bons Plans.
-            </span>
-          </motion.h1>
-
-          {/* Description */}
-          <motion.p
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.6, delay: 0.2 }}
-            className="text-gray-400 text-base md:text-lg leading-relaxed mb-8 max-w-lg"
-          >
-            Produits neufs, retours clients ou fin de série — testés, garantis et livrés en 48h.
-            Prix imbattables sur le High-Tech, l'Électroménager, la Mode et plus encore.
-          </motion.p>
-
-          {/* CTAs */}
-          <motion.div
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5, delay: 0.3 }}
-            className="flex flex-col sm:flex-row gap-3 mb-12"
-          >
-            <button
-              onClick={() => onNavigate('shop')}
-              className="bg-orange-600 hover:bg-orange-700 text-white px-7 py-3.5 rounded-xl font-bold text-base flex items-center justify-center gap-2 transition-all hover:scale-105 shadow-lg shadow-orange-900/30"
+      <div className="container mx-auto px-4 relative z-10 pt-12 pb-14 md:pt-20 md:pb-20">
+        <div className="grid lg:grid-cols-[1.15fr_0.85fr] gap-12 lg:gap-16 items-center">
+          {/* Colonne texte */}
+          <div>
+            <motion.div
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.5 }}
+              className="inline-flex items-center gap-2 bg-orange-500/10 border border-orange-400/25 text-orange-300 px-4 py-1.5 rounded-full text-sm font-bold mb-6"
             >
-              Découvrir la boutique
-              <ArrowRight size={18} />
-            </button>
-            <button
-              onClick={() => onNavigate('new-arrivals')}
-              className="bg-white/8 hover:bg-white/14 text-white border border-white/15 px-7 py-3.5 rounded-xl font-bold text-base flex items-center justify-center gap-2 transition-all"
+              <span className="relative flex h-2 w-2">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-orange-400" />
+              </span>
+              <span>{banner.message1}</span>
+            </motion.div>
+
+            <motion.h1
+              initial={{ opacity: 0, y: 20 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.6, delay: 0.1 }}
+              className="text-4xl md:text-6xl font-black text-white leading-[1.05] tracking-tight mb-6"
             >
-              <Package size={17} className="text-orange-400" />
-              Nouveaux arrivages
-            </button>
-          </motion.div>
+              Les liquidations européennes,{" "}
+              <span className="text-transparent bg-clip-text bg-gradient-to-r from-orange-400 via-amber-300 to-orange-500">
+                à prix SuperMalin.
+              </span>
+            </motion.h1>
 
-          {/* Trust badges */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.5, duration: 0.7 }}
-            className="flex gap-5 pb-2 overflow-x-auto md:grid md:grid-cols-4 md:overflow-visible scrollbar-none"
-          >
-            {[
-              { icon: ShieldCheck, label: "Produits Testés",   sub: "Garantie 12 mois" },
-              { icon: Zap,         label: "Paiement Sécurisé", sub: "CB, Apple Pay" },
-              { icon: Package,     label: "Livraison 48h",     sub: "Colissimo & Relay" },
-              { icon: RotateCcw,   label: "Retours 14j",       sub: "Satisfait ou remboursé" },
-            ].map((item, idx) => (
-              <div key={idx} className="flex flex-col gap-1.5 shrink-0 min-w-[110px] md:min-w-0">
-                <item.icon className="text-orange-500" size={20} />
-                <p className="text-white font-bold text-sm whitespace-nowrap md:whitespace-normal">{item.label}</p>
-                <p className="text-gray-500 text-xs">{item.sub}</p>
-              </div>
-            ))}
-          </motion.div>
+            <motion.p
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.6, delay: 0.2 }}
+              className="text-gray-300 text-lg md:text-xl leading-relaxed mb-9 max-w-xl"
+            >
+              Nous remportons des lots aux enchères professionnelles : fins de série, surplus,
+              liquidations d’entreprises. On trie, on vérifie, on photographie.{" "}
+              <span className="text-white font-semibold">Vous, vous faites la bonne affaire.</span>
+            </motion.p>
 
-          {/* Catégories — mobile uniquement */}
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.7, duration: 0.5 }}
-            className="mt-8 flex flex-wrap gap-2 lg:hidden"
-          >
-            {CATEGORIES.map((cat) => (
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.5, delay: 0.3 }}
+              className="flex flex-col sm:flex-row gap-3 mb-12"
+            >
               <button
-                key={cat.label}
-                onClick={() => navigate(`/boutique?categorie=${cat.slug}`)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold border ${cat.color} transition-all hover:scale-105`}
+                onClick={() => onNavigate('new-arrivals')}
+                className="bg-orange-600 hover:bg-orange-500 text-white px-7 py-4 rounded-xl font-bold text-base flex items-center justify-center gap-2 transition-all hover:-translate-y-0.5 shadow-lg shadow-orange-900/40"
               >
-                <cat.icon size={12} />
-                {cat.label}
+                <Package size={18} />
+                Voir les arrivages
+                <ArrowRight size={18} />
               </button>
-            ))}
-          </motion.div>
+              <button
+                onClick={scrollToAlerts}
+                className="bg-white/5 hover:bg-white/10 text-white border border-white/15 px-7 py-4 rounded-xl font-bold text-base flex items-center justify-center gap-2 transition-all"
+              >
+                <Bell size={17} className="text-orange-400" />
+                Être alerté des nouveaux lots
+              </button>
+            </motion.div>
+
+            <motion.ul
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ delay: 0.5, duration: 0.7 }}
+              className="grid grid-cols-2 md:grid-cols-4 gap-x-6 gap-y-5"
+            >
+              {TRUST.map((item) => (
+                <li key={item.label} className="flex flex-col gap-1.5">
+                  <item.icon className="text-orange-400" size={20} />
+                  <p className="text-white font-bold text-sm">{item.label}</p>
+                  <p className="text-gray-500 text-xs">{item.sub}</p>
+                </li>
+              ))}
+            </motion.ul>
+          </div>
+
+          {/* Colonne visuelle : le parcours d'un lot */}
+          <div className="relative">
+            <div className="absolute -inset-6 bg-gradient-to-br from-orange-500/10 to-transparent rounded-[2.5rem] blur-2xl pointer-events-none" />
+            <div className="relative space-y-4">
+              {LOT_JOURNEY.map((item, idx) => (
+                <motion.div
+                  key={item.step}
+                  initial={{ opacity: 0, x: 30 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  transition={{ delay: 0.25 + idx * 0.15, duration: 0.55, ease: 'easeOut' }}
+                  className={`flex items-center gap-4 bg-white/[0.06] backdrop-blur-sm border border-white/10 rounded-2xl p-4 md:p-5 ${
+                    idx === 1 ? 'lg:ml-8' : idx === 2 ? 'lg:ml-16' : ''
+                  }`}
+                >
+                  <div className={`shrink-0 w-12 h-12 rounded-xl bg-gradient-to-br ${item.tone} flex items-center justify-center shadow-lg`}>
+                    <item.icon size={22} className="text-white" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-black tracking-[0.2em] text-gray-500">ÉTAPE {item.step}</p>
+                    <p className="text-white font-bold leading-snug">{item.title}</p>
+                    <p className="text-gray-400 text-sm">{item.text}</p>
+                  </div>
+                </motion.div>
+              ))}
+
+              {banner.message2 && (
+                <motion.div
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: 0.9, duration: 0.5 }}
+                  className="lg:ml-24 inline-flex items-center gap-3 bg-white text-gray-900 px-4 py-3 rounded-2xl shadow-xl"
+                >
+                  <div className="w-8 h-8 bg-orange-100 rounded-xl flex items-center justify-center shrink-0">
+                    <Package size={16} className="text-orange-600" />
+                  </div>
+                  <div>
+                    <p className="text-[9px] text-gray-400 font-bold uppercase tracking-widest">Dernier lot</p>
+                    <p className="text-sm font-black">{banner.message2}</p>
+                  </div>
+                </motion.div>
+              )}
+            </div>
+          </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 };

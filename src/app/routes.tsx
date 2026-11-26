@@ -18,6 +18,9 @@ import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { AdminLoginPage } from "./pages/AdminLoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { DepotVentePage } from "./pages/DepotVentePage";
+import { UnsubscribePage } from "./pages/UnsubscribePage";
+import { LotsPage } from "./pages/LotsPage";
+import { LotDetailPage } from "./pages/LotDetailPage";
 
 export const router = createBrowserRouter([
   {
@@ -39,6 +42,9 @@ export const router = createBrowserRouter([
       { path: "politique-retours", Component: PolitiqueRetoursPage },
       { path: "contact", Component: ContactPage },
       { path: "depot-vente", Component: DepotVentePage },
+      { path: "desinscription", Component: UnsubscribePage },
+      { path: "lots-a-saisir", Component: LotsPage },
+      { path: "lots-a-saisir/:id", Component: LotDetailPage },
       { path: "*", Component: NotFoundPage },
     ],
   },

@@ -34,6 +34,8 @@ import {
   ToggleRight,
   Smartphone,
   PhoneCall,
+  BellRing,
+  Download,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { toast } from 'sonner';
@@ -41,6 +43,7 @@ import { createClient } from '@supabase/supabase-js';
 import { projectId, publicAnonKey } from 'utils/supabase/info';
 import { Product } from './ProductCard';
 import { Logo } from './Logo';
+import { CuratedLotsAdmin } from './admin/CuratedLotsAdmin';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 const supabaseClient = createClient(`https://${projectId}.supabase.co`, publicAnonKey);
@@ -102,7 +105,7 @@ const getAdminToken = async (): Promise<string> => {
 };
 
 export const AdminDashboard = () => {
-  const [activeTab, setActiveTab] = useState<'requests' | 'inventory' | 'users' | 'transactions' | 'orders' | 'customization' | 'arrivals' | 'promos' | 'depot-vente'>('requests');
+  const [activeTab, setActiveTab] = useState<'requests' | 'inventory' | 'users' | 'transactions' | 'orders' | 'customization' | 'arrivals' | 'promos' | 'depot-vente' | 'alerts' | 'curated-lots'>('requests');
   const [requests, setRequests] = useState<TradeRequest[]>([]);
   const [inventory, setInventory] = useState<Product[]>([]);
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
@@ -126,8 +129,8 @@ export const AdminDashboard = () => {
   const [isShipping, setIsShipping] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [sectionsConfig, setSectionsConfig] = useState({
-    bannerMessage1: 'Derniers arrivages : +250 produits cette semaine',
-    bannerMessage2: '120 MacBook Pro M3',
+    bannerMessage1: '',
+    bannerMessage2: '',
   });
   const [isSavingSections, setIsSavingSections] = useState(false);
 
@@ -221,6 +224,38 @@ export const AdminDashboard = () => {
 
   // ── Dépôt-Vente ───────────────────────────────────────────────────────────
   const [depotVenteList, setDepotVenteList] = useState<any[]>([]);
+  const [alertSubscribers, setAlertSubscribers] = useState<any[]>([]);
+  const [isAlertsLoading, setIsAlertsLoading] = useState(false);
+
+  const fetchAlertSubscribers = async () => {
+    setIsAlertsLoading(true);
+    try {
+      const token = await getAdminToken();
+      const res = await fetch(`${API_URL}/admin/alerts`, { headers: { Authorization: `Bearer ${token}` } });
+      if (res.ok) setAlertSubscribers(await res.json());
+      else toast.error('Erreur chargement des inscrits');
+    } catch (e) {
+      toast.error('Erreur chargement des inscrits');
+    } finally {
+      setIsAlertsLoading(false);
+    }
+  };
+
+  const exportAlertSubscribersCsv = () => {
+    const active = alertSubscribers.filter((s) => !s.unsubscribedAt);
+    const rows = [
+      ['email', 'prenom', 'interets', 'inscrit_le'],
+      ...active.map((s) => [s.email, s.firstName || '', (s.interests || []).join('|'), s.createdAt]),
+    ];
+    const csv = rows.map((r) => r.map((v: string) => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\n');
+    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `alertes-supermalin-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
   const [isDepotVenteLoading, setIsDepotVenteLoading] = useState(false);
 
   const fetchDepotVente = async () => {
@@ -565,8 +600,8 @@ export const AdminDashboard = () => {
       if (response.ok) {
         const config = await response.json();
         setSectionsConfig({
-          bannerMessage1: config.bannerMessage1 || sectionsConfig.bannerMessage1,
-          bannerMessage2: config.bannerMessage2 || sectionsConfig.bannerMessage2,
+          bannerMessage1: config.bannerMessage1 ?? '',
+          bannerMessage2: config.bannerMessage2 ?? '',
         });
       }
     } catch (e) {
@@ -577,11 +612,12 @@ export const AdminDashboard = () => {
   const saveSectionsConfig = async () => {
     setIsSavingSections(true);
     try {
+      const token = await getAdminToken();
       const response = await fetch(`${API_URL}/sections`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${publicAnonKey}`,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(sectionsConfig),
       });
@@ -598,12 +634,13 @@ export const AdminDashboard = () => {
     if (activeTab === 'arrivals') { loadArrivals(); return; }
     if (activeTab === 'promos') { fetchPromos(); return; }
     if (activeTab === 'depot-vente') { fetchDepotVente(); return; }
+    if (activeTab === 'alerts') { fetchAlertSubscribers(); return; }
     fetchData();
     if (activeTab === 'customization') loadSectionsConfig();
   }, [activeTab]);
 
   const fetchData = async () => {
-    if (activeTab === 'customization' || activeTab === 'arrivals' || activeTab === 'promos' || activeTab === 'depot-vente') return;
+    if (activeTab === 'customization' || activeTab === 'arrivals' || activeTab === 'promos' || activeTab === 'depot-vente' || activeTab === 'alerts' || activeTab === 'curated-lots') return;
     setIsLoading(true);
     try {
       let endpoint = '';
@@ -769,6 +806,8 @@ export const AdminDashboard = () => {
             { id: 'transactions', label: 'Transactions', icon: CreditCard },
             { id: 'promos', label: 'Codes Promo', icon: Percent },
             { id: 'depot-vente', label: 'Dépôt-Vente', icon: Smartphone },
+            { id: 'curated-lots', label: 'Lots à saisir', icon: Gavel },
+            { id: 'alerts', label: 'Alertes', icon: BellRing },
             { id: 'customization', label: 'Personnalisation', icon: Tag },
           ].map((tab) => (
             <button
@@ -803,6 +842,8 @@ export const AdminDashboard = () => {
               {activeTab === 'arrivals' && 'Gestion des Arrivages'}
               {activeTab === 'promos' && 'Codes Promo'}
               {activeTab === 'depot-vente' && 'Dépôt-Vente'}
+              {activeTab === 'alerts' && 'Inscrits aux alertes'}
+              {activeTab === 'curated-lots' && 'Lots à saisir'}
             </h1>
           </div>
           <div className="flex items-center gap-4">
@@ -1057,7 +1098,7 @@ export const AdminDashboard = () => {
                       value={sectionsConfig.bannerMessage2}
                       onChange={(e) => setSectionsConfig(prev => ({ ...prev, bannerMessage2: e.target.value }))}
                       className="w-full bg-gray-50 border border-gray-100 rounded-xl px-4 py-3 text-sm outline-none focus:ring-2 focus:ring-orange-500/20"
-                      placeholder="Ex: 120 MacBook Pro M3"
+                      placeholder="Ex: 120 MacBook Pro M3 (laisser vide pour masquer la bulle)"
                     />
                   </div>
                   <button
@@ -1359,6 +1400,73 @@ export const AdminDashboard = () => {
                       </div>
                     </div>
                   ))}
+                </div>
+              )}
+            </div>
+          ) : activeTab === 'curated-lots' ? (
+            <CuratedLotsAdmin />
+          ) : activeTab === 'alerts' ? (
+            <div className="max-w-4xl space-y-4">
+              <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-6 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <p className="text-3xl font-black text-gray-900">{alertSubscribers.filter((s) => !s.unsubscribedAt).length}</p>
+                  <p className="text-sm text-gray-400 font-bold">inscrits actifs aux alertes</p>
+                </div>
+                <div className="flex gap-3 text-xs font-bold">
+                  {['arrivages', 'encheres', 'achat-assiste'].map((k) => (
+                    <span key={k} className="bg-orange-50 text-orange-700 px-3 py-1.5 rounded-full">
+                      {k} : {alertSubscribers.filter((s) => !s.unsubscribedAt && (s.interests || []).includes(k)).length}
+                    </span>
+                  ))}
+                </div>
+                <button
+                  onClick={exportAlertSubscribersCsv}
+                  disabled={alertSubscribers.length === 0}
+                  className="inline-flex items-center gap-2 bg-gray-900 text-white px-4 py-2.5 rounded-xl font-bold text-sm disabled:opacity-40"
+                >
+                  <Download size={16} /> Exporter (CSV)
+                </button>
+              </div>
+              {isAlertsLoading ? (
+                <div className="flex items-center justify-center py-20">
+                  <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-orange-600" />
+                </div>
+              ) : alertSubscribers.length === 0 ? (
+                <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-12 text-center">
+                  <BellRing size={40} className="text-gray-200 mx-auto mb-4" />
+                  <p className="font-bold text-gray-400">Aucun inscrit pour l'instant</p>
+                  <p className="text-xs text-gray-400 mt-1">Les inscriptions du bloc « alertes » de la page d'accueil apparaîtront ici.</p>
+                </div>
+              ) : (
+                <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+                  <table className="w-full text-sm">
+                    <thead className="bg-gray-50 text-[10px] uppercase text-gray-400 font-black">
+                      <tr>
+                        <th className="text-left px-5 py-3">E-mail</th>
+                        <th className="text-left px-5 py-3">Prénom</th>
+                        <th className="text-left px-5 py-3">Intérêts</th>
+                        <th className="text-left px-5 py-3">Inscrit le</th>
+                        <th className="text-left px-5 py-3">Statut</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {alertSubscribers
+                        .filter((s) => !searchTerm || s.email.includes(searchTerm.toLowerCase()))
+                        .map((s) => (
+                          <tr key={s.id} className="border-t border-gray-100">
+                            <td className="px-5 py-3 font-bold text-gray-900">{s.email}</td>
+                            <td className="px-5 py-3 text-gray-600">{s.firstName || '—'}</td>
+                            <td className="px-5 py-3 text-gray-600">{(s.interests || []).join(', ')}</td>
+                            <td className="px-5 py-3 text-gray-500">{new Date(s.createdAt).toLocaleDateString('fr-FR')}</td>
+                            <td className="px-5 py-3">
+                              {s.unsubscribedAt
+                                ? <span className="text-xs font-bold bg-gray-100 text-gray-500 px-2 py-1 rounded-full">Désinscrit</span>
+                                : <span className="text-xs font-bold bg-green-100 text-green-700 px-2 py-1 rounded-full">Actif</span>}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
                 </div>
               )}
             </div>

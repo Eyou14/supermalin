@@ -150,6 +150,7 @@ const setupRoutes = (router: Hono) => {
         bidCount: auction.bid_count,
         auctionStatus: auction.status,
         minIncrement: Number(auction.min_increment),
+        buyNowPrice: auction.buy_now_price !== null && auction.buy_now_price !== undefined ? Number(auction.buy_now_price) : null,
       };
     }
     return base;
@@ -279,6 +280,7 @@ const setupRoutes = (router: Hono) => {
     currentPrice: Number(a.current_price),
     minIncrement: Number(a.min_increment),
     reservePrice: a.reserve_price !== null && a.reserve_price !== undefined ? Number(a.reserve_price) : null,
+    buyNowPrice: a.buy_now_price !== null && a.buy_now_price !== undefined ? Number(a.buy_now_price) : null,
     startsAt: a.starts_at,
     endsAt: a.ends_at,
     status: a.status,
@@ -286,6 +288,38 @@ const setupRoutes = (router: Hono) => {
     winnerId: a.winner_id ?? null,
     product: product ? toProduct(product, a) : undefined,
   });
+
+  // Prévient par email l'ancien meneur d'une enchère qu'il vient d'être dépassé.
+  const notifyOutbidUser = async (outbidUserId: string, auctionRow: any) => {
+    const { data: userData } = await supabase.auth.admin.getUserById(outbidUserId);
+    const email = userData?.user?.email;
+    if (!email) return;
+
+    const { data: productRow } = await supabase
+      .from('products')
+      .select('title')
+      .eq('id', auctionRow.product_id)
+      .single();
+    const productTitle = productRow?.title || 'un article';
+
+    await resend.emails.send({
+      from: 'SuperMalin <noreply@supermalin.fr>',
+      to: [email],
+      subject: `Vous avez été surenchéri sur ${productTitle}`,
+      html: `
+        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+          <div style="background: linear-gradient(135deg, #f97316, #fb923c); padding: 24px; border-radius: 12px 12px 0 0;">
+            <h2 style="color: white; margin: 0;">⏱️ Quelqu'un vient de surenchérir</h2>
+          </div>
+          <div style="background: #fff; padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 12px 12px;">
+            <p>Vous n'êtes plus en tête sur <strong>${productTitle}</strong>.</p>
+            <p>Nouveau prix actuel : <strong style="color: #f97316; font-size: 20px;">${Number(auctionRow.current_price).toFixed(2)}€</strong></p>
+            <p style="color: #6b7280; font-size: 14px;">Reconnectez-vous vite pour reprendre l'avantage avant la fin de l'enchère.</p>
+          </div>
+        </div>
+      `,
+    });
+  };
 
   // Liste des enchères (public) — clôture d'abord les enchères expirées
   router.get("/auctions", async (c) => {
@@ -359,6 +393,17 @@ const setupRoutes = (router: Hono) => {
         return c.json({ error: "Montant invalide." }, 400);
       }
 
+      // On note qui était en tête AVANT cette mise, pour pouvoir le prévenir par email
+      // s'il se fait doubler.
+      const { data: previousLeadBid } = await supabase
+        .from('auction_bids')
+        .select('user_id, amount')
+        .eq('auction_id', id)
+        .order('amount', { ascending: false })
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
       const { data, error } = await supabase.rpc('place_bid', {
         p_auction_id: id,
         p_user_id: user.id,
@@ -376,6 +421,13 @@ const setupRoutes = (router: Hono) => {
         return c.json({ error: code ? messages[code] : "Impossible de placer cette enchère." }, 400);
       }
 
+      // Alerte de surenchère — best effort, ne doit jamais faire échouer la mise elle-même.
+      if (previousLeadBid && previousLeadBid.user_id !== user.id && RESEND_API_KEY) {
+        notifyOutbidUser(previousLeadBid.user_id, data).catch((e) =>
+          console.error("Outbid email error:", e)
+        );
+      }
+
       return c.json(toAuctionView(data));
     } catch (e) {
       console.error("Error placing bid:", e);
@@ -388,13 +440,18 @@ const setupRoutes = (router: Hono) => {
   router.post("/admin/auctions", async (c) => {
     try {
       const body = await c.req.json();
-      const { productId, startPrice, minIncrement, reservePrice, endsAt } = body;
+      const { productId, startPrice, minIncrement, reservePrice, endsAt, buyNowPrice } = body;
       if (!productId || !startPrice || !endsAt) {
         return c.json({ error: "productId, startPrice et endsAt sont obligatoires." }, 400);
       }
 
       // Le produit doit être marqué comme type "auction"
       await supabase.from('products').update({ type: 'auction' }).eq('id', productId);
+
+      // Prix d'achat immédiat : entièrement optionnel, à la discrétion de l'admin.
+      // Si non fourni, aucune valeur par défaut n'est calculée — l'achat immédiat
+      // est simplement désactivé sur cette enchère (buy_now_price = null).
+      const resolvedBuyNowPrice = buyNowPrice ? Number(buyNowPrice) : null;
 
       const { data, error } = await supabase
         .from('auctions')
@@ -404,6 +461,7 @@ const setupRoutes = (router: Hono) => {
           current_price: startPrice,
           min_increment: minIncrement || 1,
           reserve_price: reservePrice || null,
+          buy_now_price: resolvedBuyNowPrice,
           ends_at: endsAt,
           status: 'active',
         })
@@ -426,6 +484,7 @@ const setupRoutes = (router: Hono) => {
       if (updates.status)                         patch.status        = updates.status;
       if (updates.minIncrement !== undefined)     patch.min_increment = updates.minIncrement;
       if (updates.reservePrice !== undefined)     patch.reserve_price = updates.reservePrice;
+      if (updates.buyNowPrice !== undefined)      patch.buy_now_price = updates.buyNowPrice;
 
       const { data, error } = await supabase.from('auctions').update(patch).eq('id', id).select().single();
       if (error) return c.json({ error: error.message }, 404);
@@ -938,7 +997,10 @@ const setupRoutes = (router: Hono) => {
 
     try {
       const body = await c.req.text();
-      const event = getStripe().webhooks.constructEvent(body, signature, STRIPE_WEBHOOK_SECRET);
+      // Deno : la vérification de signature doit être asynchrone (WebCrypto)
+      const event = await getStripe().webhooks.constructEventAsync(
+        body, signature, STRIPE_WEBHOOK_SECRET, undefined, Stripe.createSubtleCryptoProvider()
+      );
       
       console.log(`Received Stripe webhook event: ${event.type}`);
       
@@ -946,6 +1008,11 @@ const setupRoutes = (router: Hono) => {
         case 'payment_intent.succeeded':
           const paymentIntent = event.data.object;
           console.log(`Payment succeeded: ${paymentIntent.id}`, paymentIntent.metadata);
+          if (paymentIntent.metadata?.type === "curated_lot" && paymentIntent.metadata.requestId) {
+            const reqs: any[] = (await kv.get("curated_lot_requests")) || [];
+            const r = reqs.find((x) => x.id === paymentIntent.metadata.requestId);
+            if (r && markLotRequestPaid(r, paymentIntent)) await kv.set("curated_lot_requests", reqs);
+          }
           
           // You can add additional order validation logic here
           // For example, mark order as paid, send notification, etc.
@@ -1375,6 +1442,505 @@ router.post("/signup", async (c) => {
     }
   });
 
+  // ── Alertes arrivages (newsletter) ───────────────────────────────────────────
+  // Stockage : kv "alerts:subscribers" = [{ id, email, firstName, interests, token, createdAt, unsubscribedAt }]
+
+  const ALERT_INTERESTS = ["arrivages", "encheres", "achat-assiste"];
+  const escapeHtml = (v: string) =>
+    v.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch] as string));
+
+  // Inscription publique
+  router.post("/alerts/subscribe", async (c) => {
+    try {
+      const body = await c.req.json();
+      // Champ piège : rempli uniquement par les robots → on répond OK sans rien enregistrer
+      if (body.website) return c.json({ success: true });
+
+      const email = String(body.email || "").trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) || email.length > 254) {
+        return c.json({ error: "Adresse e-mail invalide" }, 400);
+      }
+      const firstName = String(body.firstName || "").trim().slice(0, 60);
+      const interests = (Array.isArray(body.interests) ? body.interests : [])
+        .filter((i: unknown) => typeof i === "string" && ALERT_INTERESTS.includes(i as string));
+      if (interests.length === 0) interests.push("arrivages");
+
+      const list: any[] = (await kv.get("alerts:subscribers")) || [];
+      const existing = list.find((s) => s.email === email);
+      let token: string;
+      if (existing) {
+        existing.interests = Array.from(new Set([...(existing.interests || []), ...interests]));
+        if (firstName) existing.firstName = firstName;
+        existing.unsubscribedAt = null;
+        existing.updatedAt = new Date().toISOString();
+        token = existing.token;
+      } else {
+        token = crypto.randomUUID();
+        list.push({
+          id: crypto.randomUUID(),
+          email,
+          firstName,
+          interests,
+          token,
+          createdAt: new Date().toISOString(),
+          unsubscribedAt: null,
+        });
+      }
+      await kv.set("alerts:subscribers", list);
+
+      // E-mail de bienvenue (non bloquant)
+      if (RESEND_API_KEY && !existing) {
+        const unsubscribeUrl = `https://supermalin.fr/desinscription?token=${token}`;
+        try {
+          await resend.emails.send({
+            from: "SuperMalin <contact@supermalin.fr>",
+            to: [email],
+            subject: "Vous êtes inscrit aux alertes SuperMalin 🔔",
+            html: `
+              <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+                <div style="background: linear-gradient(135deg, #ea580c, #f59e0b); padding: 24px; border-radius: 12px 12px 0 0;">
+                  <h2 style="color: white; margin: 0;">Bienvenue${firstName ? " " + escapeHtml(firstName) : ""} !</h2>
+                </div>
+                <div style="background: #fff; padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 12px 12px;">
+                  <p>Vous serez prévenu en premier dès qu'un nouveau lot arrive sur SuperMalin, avant sa mise en vente ailleurs.</p>
+                  <p><a href="https://supermalin.fr/nouveaux-arrivages" style="color:#ea580c;font-weight:bold;">Voir les derniers arrivages →</a></p>
+                  <p style="color:#9ca3af;font-size:12px;margin-top:24px;">Vous ne souhaitez plus recevoir nos alertes ? <a href="${unsubscribeUrl}" style="color:#9ca3af;">Se désinscrire</a></p>
+                </div>
+              </div>`,
+          });
+        } catch (mailErr) {
+          console.warn("Welcome email failed (non-blocking):", mailErr);
+        }
+      }
+
+      return c.json({ success: true });
+    } catch (e: any) {
+      console.error("Alerts subscribe error:", e);
+      return c.json({ error: "Inscription impossible pour le moment" }, 500);
+    }
+  });
+
+  // Désinscription en un clic (lien dans les e-mails → page /desinscription du site)
+  router.post("/alerts/unsubscribe", async (c) => {
+    try {
+      const { token } = await c.req.json();
+      const list: any[] = (await kv.get("alerts:subscribers")) || [];
+      const sub = typeof token === "string" ? list.find((s) => s.token === token) : null;
+      if (!sub) return c.json({ error: "Lien de désinscription invalide" }, 404);
+      if (!sub.unsubscribedAt) {
+        sub.unsubscribedAt = new Date().toISOString();
+        await kv.set("alerts:subscribers", list);
+      }
+      return c.json({ success: true });
+    } catch (e: any) {
+      return c.json({ error: "Désinscription impossible pour le moment" }, 500);
+    }
+  });
+
+  // Liste des inscrits (admin)
+  router.get("/admin/alerts", async (c) => {
+    try {
+      const list: any[] = (await kv.get("alerts:subscribers")) || [];
+      return c.json(
+        list
+          .map(({ token, ...rest }) => rest)
+          .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      );
+    } catch (e: any) {
+      return c.json({ error: e.message }, 500);
+    }
+  });
+
+  // ── Lots à saisir (lots repérés sur Troostwijk / Vavato / Auctim) ────────────
+  // kv "curated_lots"          = lots publiés par l'admin
+  // kv "curated_lot_requests"  = demandes d'enchère des clients
+  const LOT_REQUEST_STATUSES = ["pending", "accepted", "counter", "refused", "won", "lost", "cancelled"];
+  const LOT_REQUEST_LABELS: Record<string, string> = {
+    pending: "en cours d'étude",
+    accepted: "acceptée — nous enchérirons pour vous",
+    counter: "contre-offre proposée",
+    refused: "refusée",
+    won: "lot remporté 🎉",
+    lost: "lot non remporté",
+    cancelled: "annulée",
+  };
+
+  // Tarifs du service — à garder identiques à SERVICE_PRICING dans src/app/services/curatedLots.ts
+  const LOT_SERVICE = { commissionPct: 10, commissionMin: 49 };
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  const lotTotal = (bid: number, lot: any) => {
+    const premium = round2(bid * (lot?.buyerPremiumPct ?? 19) / 100);
+    const commission = bid > 0 ? Math.max(LOT_SERVICE.commissionMin, round2(bid * LOT_SERVICE.commissionPct / 100)) : 0;
+    const logistics = Number(lot?.logisticsEstimate) || 0;
+    return round2(bid + premium + commission + logistics);
+  };
+
+  // Rembourse tout ou partie du paiement d'une demande (idempotent sur le montant déjà remboursé)
+  const refundLotRequest = async (r: any, amountEuro: number) => {
+    if (!r.paymentIntentId || r.paymentStatus !== "paid" && r.paymentStatus !== "partially_refunded") return 0;
+    const alreadyRefunded = Number(r.refundedAmount) || 0;
+    const refundable = round2((Number(r.amountPaid) || 0) - alreadyRefunded);
+    const amount = round2(Math.min(Math.max(0, amountEuro), refundable));
+    if (amount <= 0) return 0;
+    await getStripe().refunds.create({
+      payment_intent: r.paymentIntentId,
+      amount: Math.round(amount * 100),
+      metadata: { type: "curated_lot", requestId: r.id },
+    });
+    r.refundedAmount = round2(alreadyRefunded + amount);
+    r.paymentStatus = r.refundedAmount >= (Number(r.amountPaid) || 0) ? "refunded" : "partially_refunded";
+    return amount;
+  };
+
+  const markLotRequestPaid = (r: any, pi: any) => {
+    if (r.paymentStatus === "paid" || r.paymentStatus === "partially_refunded" || r.paymentStatus === "refunded") return false;
+    r.paymentStatus = "paid";
+    r.paymentIntentId = pi.id;
+    r.amountPaid = round2(pi.amount_received / 100);
+    r.paidAt = new Date().toISOString();
+    r.updatedAt = r.paidAt;
+    return true;
+  };
+
+  // Le lien source n'est jamais exposé publiquement
+  const publicLot = (lot: any) => {
+    const { sourceUrl, adminNotes, ...rest } = lot;
+    return rest;
+  };
+
+  const getUserFromRequest = async (c: Context) => {
+    const token = c.req.header("Authorization")?.replace("Bearer ", "").trim();
+    if (!token) return null;
+    const { data: { user }, error } = await supabase.auth.getUser(token);
+    return error ? null : user;
+  };
+
+  const sanitizeLotInput = (b: any) => ({
+    title: String(b.title || "").trim().slice(0, 160),
+    description: String(b.description || "").trim().slice(0, 4000),
+    whyGoodDeal: String(b.whyGoodDeal || "").trim().slice(0, 1000),
+    platform: String(b.platform || "Troostwijk").trim().slice(0, 40),
+    sourceUrl: String(b.sourceUrl || "").trim().slice(0, 500),
+    location: String(b.location || "").trim().slice(0, 120),
+    category: String(b.category || "").trim().slice(0, 60),
+    closesAt: b.closesAt ? new Date(b.closesAt).toISOString() : null,
+    currentBid: b.currentBid === "" || b.currentBid == null ? null : Number(b.currentBid),
+    estimatedValue: b.estimatedValue === "" || b.estimatedValue == null ? null : Number(b.estimatedValue),
+    buyerPremiumPct: b.buyerPremiumPct === "" || b.buyerPremiumPct == null ? 19 : Number(b.buyerPremiumPct),
+    logisticsEstimate: b.logisticsEstimate === "" || b.logisticsEstimate == null ? null : Number(b.logisticsEstimate),
+    size: ["colis", "palette", "volumineux"].includes(b.size) ? b.size : "colis",
+    images: Array.isArray(b.images) ? b.images.filter((u: unknown) => typeof u === "string").slice(0, 10) : [],
+    status: b.status === "published" ? "published" : "draft",
+    adminNotes: String(b.adminNotes || "").slice(0, 2000),
+  });
+
+  const sendLotRequestEmail = async (req: any, lot: any) => {
+    if (!RESEND_API_KEY || !req.email) return;
+    const label = LOT_REQUEST_LABELS[req.status] || req.status;
+    const counter = req.status === "counter" && req.counterAmount
+      ? `<p>Nous vous proposons une enchère maximum de <strong>${req.counterAmount} €</strong>. Vous pouvez l'accepter en un clic sur la page du lot.</p>`
+      : "";
+    const note = req.adminMessage ? `<p style="background:#fff7ed;padding:12px;border-radius:8px;">${escapeHtml(req.adminMessage)}</p>` : "";
+    const pay = req.status === "accepted" && req.paymentStatus !== "paid"
+      ? `<p><strong>Dernière étape :</strong> réglez le montant maximum (${lotTotal(req.maxBid, lot)} €) sur la page du lot pour que nous puissions enchérir. Si nous ne remportons pas le lot, vous êtes intégralement remboursé ; si nous l'obtenons moins cher, nous vous remboursons la différence.</p>`
+      : "";
+    const refund = req.lastRefund && req.lastRefund.at && Date.now() - new Date(req.lastRefund.at).getTime() < 60000
+      ? `<p>Un remboursement de <strong>${req.lastRefund.amount} €</strong> a été lancé sur votre carte (délai bancaire de 5 à 10 jours).</p>`
+      : "";
+    try {
+      await resend.emails.send({
+        from: "SuperMalin <contact@supermalin.fr>",
+        to: [req.email],
+        subject: `Votre demande d'enchère — ${lot?.title || "lot"} : ${label}`,
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+            <div style="background: linear-gradient(135deg, #ea580c, #f59e0b); padding: 24px; border-radius: 12px 12px 0 0;">
+              <h2 style="color: white; margin: 0;">Demande ${escapeHtml(label)}</h2>
+            </div>
+            <div style="background: #fff; padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 12px 12px;">
+              <p>Bonjour ${escapeHtml(req.name || "")},</p>
+              <p>Votre demande pour le lot <strong>${escapeHtml(lot?.title || "")}</strong> (enchère maximum ${req.maxBid} €) est <strong>${escapeHtml(label)}</strong>.</p>
+              ${counter}${pay}${refund}${note}
+              <p><a href="https://supermalin.fr/lots-a-saisir/${req.lotId}" style="color:#ea580c;font-weight:bold;">Voir le lot →</a></p>
+              <p style="color:#6b7280;font-size:14px;">L'équipe SuperMalin</p>
+            </div>
+          </div>`,
+      });
+    } catch (err) {
+      console.warn("Lot request email failed:", err);
+    }
+  };
+
+  // Public : lots publiés
+  router.get("/curated-lots", async (c) => {
+    const lots: any[] = (await kv.get("curated_lots")) || [];
+    const now = Date.now();
+    const visible = lots
+      .filter((l) => l.status === "published")
+      .sort((a, b) => {
+        const aOpen = !a.closesAt || new Date(a.closesAt).getTime() > now;
+        const bOpen = !b.closesAt || new Date(b.closesAt).getTime() > now;
+        if (aOpen !== bOpen) return aOpen ? -1 : 1;
+        return new Date(a.closesAt || 0).getTime() - new Date(b.closesAt || 0).getTime();
+      })
+      .map(publicLot);
+    return c.json(visible);
+  });
+
+  router.get("/curated-lots/:id", async (c) => {
+    const lots: any[] = (await kv.get("curated_lots")) || [];
+    const lot = lots.find((l) => l.id === c.req.param("id") && l.status === "published");
+    if (!lot) return c.json({ error: "Lot introuvable" }, 404);
+    return c.json(publicLot(lot));
+  });
+
+  // Client connecté : sa demande sur ce lot
+  router.get("/curated-lots/:id/my-request", async (c) => {
+    const user = await getUserFromRequest(c);
+    if (!user) return c.json({ error: "Connexion requise" }, 401);
+    const reqs: any[] = (await kv.get("curated_lot_requests")) || [];
+    const mine = reqs
+      .filter((r) => r.lotId === c.req.param("id") && r.userId === user.id && r.status !== "cancelled")
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0];
+    if (!mine) return c.json(null);
+    const { adminNote, ...rest } = mine;
+    return c.json(rest);
+  });
+
+  // Client connecté : déposer une enchère maximum
+  router.post("/curated-lots/:id/requests", async (c) => {
+    try {
+      const user = await getUserFromRequest(c);
+      if (!user) return c.json({ error: "Connectez-vous pour faire une demande" }, 401);
+      const lotId = c.req.param("id");
+      const lots: any[] = (await kv.get("curated_lots")) || [];
+      const lot = lots.find((l) => l.id === lotId && l.status === "published");
+      if (!lot) return c.json({ error: "Lot introuvable" }, 404);
+      if (lot.closesAt && new Date(lot.closesAt).getTime() < Date.now()) {
+        return c.json({ error: "Cette enchère est terminée" }, 400);
+      }
+      const b = await c.req.json();
+      const maxBid = Math.round(Number(b.maxBid));
+      if (!Number.isFinite(maxBid) || maxBid <= 0 || maxBid > 1000000) {
+        return c.json({ error: "Enchère maximum invalide" }, 400);
+      }
+      const name = String(b.name || "").trim().slice(0, 100);
+      const phone = String(b.phone || "").trim().slice(0, 30);
+      const postalCode = String(b.postalCode || "").trim().slice(0, 10);
+      if (!name || !phone || !postalCode) return c.json({ error: "Nom, téléphone et code postal requis" }, 400);
+
+      const reqs: any[] = (await kv.get("curated_lot_requests")) || [];
+      const open = reqs.find((r) => r.lotId === lotId && r.userId === user.id && ["pending", "counter", "accepted"].includes(r.status));
+      const now = new Date().toISOString();
+      let saved: any;
+      if (open && ["paid", "partially_refunded"].includes(open.paymentStatus)) {
+        return c.json({ error: "Votre enchère est déjà réglée. Contactez-nous pour la modifier." }, 400);
+      }
+      if (open) {
+        Object.assign(open, { maxBid, name, phone, postalCode, message: String(b.message || "").slice(0, 1000), status: "pending", counterAmount: null, updatedAt: now });
+        saved = open;
+      } else {
+        saved = {
+          id: crypto.randomUUID(),
+          lotId,
+          lotTitle: lot.title,
+          userId: user.id,
+          email: user.email,
+          name,
+          phone,
+          postalCode,
+          maxBid,
+          message: String(b.message || "").slice(0, 1000),
+          status: "pending",
+          counterAmount: null,
+          adminMessage: "",
+          adminNote: "",
+          createdAt: now,
+          updatedAt: now,
+        };
+        reqs.push(saved);
+      }
+      await kv.set("curated_lot_requests", reqs);
+
+      if (RESEND_API_KEY) {
+        try {
+          await resend.emails.send({
+            from: "SuperMalin <noreply@supermalin.fr>",
+            to: ["pierresimoneyou@gmail.com"],
+            subject: `🔨 Demande d'enchère — ${lot.title} — max ${maxBid} €`,
+            html: `<p><strong>${escapeHtml(name)}</strong> (${escapeHtml(user.email || "")}, ${escapeHtml(phone)}, CP ${escapeHtml(postalCode)})</p>
+                   <p>Lot : ${escapeHtml(lot.title)} — ${escapeHtml(lot.platform)} — clôture ${lot.closesAt || "?"}</p>
+                   <p>Enchère maximum : <strong>${maxBid} €</strong></p>
+                   <p>${escapeHtml(String(b.message || ""))}</p>
+                   <p>À traiter dans l'admin, onglet « Lots à saisir ».</p>`,
+          });
+        } catch (err) { console.warn("Admin lot email failed:", err); }
+      }
+      const { adminNote, ...rest } = saved;
+      return c.json(rest);
+    } catch (e: any) {
+      return c.json({ error: "Demande impossible pour le moment" }, 500);
+    }
+  });
+
+  // Client connecté : accepter la contre-offre
+  router.post("/curated-lot-requests/:id/accept-counter", async (c) => {
+    const user = await getUserFromRequest(c);
+    if (!user) return c.json({ error: "Connexion requise" }, 401);
+    const reqs: any[] = (await kv.get("curated_lot_requests")) || [];
+    const r = reqs.find((x) => x.id === c.req.param("id") && x.userId === user.id);
+    if (!r || r.status !== "counter" || !r.counterAmount) return c.json({ error: "Aucune contre-offre à accepter" }, 400);
+    r.maxBid = r.counterAmount;
+    r.status = "accepted";
+    r.updatedAt = new Date().toISOString();
+    await kv.set("curated_lot_requests", reqs);
+    const { adminNote, ...rest } = r;
+    return c.json(rest);
+  });
+
+  // Client connecté : créer le paiement d'une demande acceptée
+  router.post("/curated-lot-requests/:id/payment-intent", async (c) => {
+    try {
+      const user = await getUserFromRequest(c);
+      if (!user) return c.json({ error: "Connexion requise" }, 401);
+      const reqs: any[] = (await kv.get("curated_lot_requests")) || [];
+      const r = reqs.find((x) => x.id === c.req.param("id") && x.userId === user.id);
+      if (!r) return c.json({ error: "Demande introuvable" }, 404);
+      if (r.status !== "accepted") return c.json({ error: "Cette demande n'est pas en attente de paiement" }, 400);
+      if (r.paymentStatus === "paid") return c.json({ error: "Déjà réglé" }, 400);
+      const lots: any[] = (await kv.get("curated_lots")) || [];
+      const lot = lots.find((l) => l.id === r.lotId);
+      if (!lot) return c.json({ error: "Lot introuvable" }, 404);
+      if (lot.closesAt && new Date(lot.closesAt).getTime() < Date.now()) return c.json({ error: "Cette enchère est terminée" }, 400);
+
+      const amount = lotTotal(r.maxBid, lot); // calculé côté serveur uniquement
+      const pi = await getStripe().paymentIntents.create({
+        amount: Math.round(amount * 100),
+        currency: "eur",
+        receipt_email: r.email || undefined,
+        description: `SuperMalin — enchère max ${r.maxBid} € — ${lot.title}`.slice(0, 250),
+        metadata: { type: "curated_lot", requestId: r.id, lotId: r.lotId, userId: user.id, maxBid: String(r.maxBid) },
+      });
+      r.paymentIntentId = pi.id;
+      r.amountDue = amount;
+      r.paymentStatus = "unpaid";
+      r.updatedAt = new Date().toISOString();
+      await kv.set("curated_lot_requests", reqs);
+      return c.json({ clientSecret: pi.client_secret, amount });
+    } catch (e: any) {
+      console.error("Lot payment intent error:", e);
+      return c.json({ error: "Paiement indisponible pour le moment" }, 500);
+    }
+  });
+
+  // Client connecté : confirmer après paiement (vérifié auprès de Stripe)
+  router.post("/curated-lot-requests/:id/confirm-payment", async (c) => {
+    try {
+      const user = await getUserFromRequest(c);
+      if (!user) return c.json({ error: "Connexion requise" }, 401);
+      const reqs: any[] = (await kv.get("curated_lot_requests")) || [];
+      const r = reqs.find((x) => x.id === c.req.param("id") && x.userId === user.id);
+      if (!r || !r.paymentIntentId) return c.json({ error: "Demande introuvable" }, 404);
+      const pi = await getStripe().paymentIntents.retrieve(r.paymentIntentId);
+      if (pi.status !== "succeeded" || pi.metadata?.requestId !== r.id) {
+        return c.json({ error: "Paiement non confirmé par Stripe" }, 400);
+      }
+      if (markLotRequestPaid(r, pi)) {
+        await kv.set("curated_lot_requests", reqs);
+        if (RESEND_API_KEY) {
+          try {
+            await resend.emails.send({
+              from: "SuperMalin <noreply@supermalin.fr>",
+              to: ["pierresimoneyou@gmail.com"],
+              subject: `💳 Payé — enchérir sur « ${r.lotTitle} » jusqu'à ${r.maxBid} €`,
+              html: `<p>${escapeHtml(r.name)} a réglé ${r.amountPaid} €.</p><p>Enchère maximum à placer : <strong>${r.maxBid} €</strong> sur « ${escapeHtml(r.lotTitle)} ».</p>`,
+            });
+          } catch (err) { console.warn("Paid email failed:", err); }
+        }
+      }
+      const { adminNote, ...rest } = r;
+      return c.json(rest);
+    } catch (e: any) {
+      console.error("Lot confirm payment error:", e);
+      return c.json({ error: "Vérification du paiement impossible" }, 500);
+    }
+  });
+
+  // Admin : lots
+  router.get("/admin/curated-lots", async (c) => {
+    const lots: any[] = (await kv.get("curated_lots")) || [];
+    return c.json(lots.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
+  });
+
+  router.post("/admin/curated-lots", async (c) => {
+    const data = sanitizeLotInput(await c.req.json());
+    if (!data.title) return c.json({ error: "Titre requis" }, 400);
+    const lot = { id: crypto.randomUUID(), ...data, createdAt: new Date().toISOString() };
+    const lots: any[] = (await kv.get("curated_lots")) || [];
+    await kv.set("curated_lots", [...lots, lot]);
+    return c.json(lot);
+  });
+
+  router.put("/admin/curated-lots/:id", async (c) => {
+    const id = c.req.param("id");
+    const data = sanitizeLotInput(await c.req.json());
+    const lots: any[] = (await kv.get("curated_lots")) || [];
+    const idx = lots.findIndex((l) => l.id === id);
+    if (idx === -1) return c.json({ error: "Lot introuvable" }, 404);
+    lots[idx] = { ...lots[idx], ...data, updatedAt: new Date().toISOString() };
+    await kv.set("curated_lots", lots);
+    return c.json(lots[idx]);
+  });
+
+  router.delete("/admin/curated-lots/:id", async (c) => {
+    const lots: any[] = (await kv.get("curated_lots")) || [];
+    await kv.set("curated_lots", lots.filter((l) => l.id !== c.req.param("id")));
+    return c.json({ success: true });
+  });
+
+  // Admin : demandes
+  router.get("/admin/curated-lot-requests", async (c) => {
+    const reqs: any[] = (await kv.get("curated_lot_requests")) || [];
+    return c.json(reqs.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
+  });
+
+  router.put("/admin/curated-lot-requests/:id", async (c) => {
+    const b = await c.req.json();
+    const reqs: any[] = (await kv.get("curated_lot_requests")) || [];
+    const r = reqs.find((x) => x.id === c.req.param("id"));
+    if (!r) return c.json({ error: "Demande introuvable" }, 404);
+    const previousStatus = r.status;
+    if (b.status && LOT_REQUEST_STATUSES.includes(b.status)) r.status = b.status;
+    if (b.counterAmount !== undefined) r.counterAmount = b.counterAmount ? Math.round(Number(b.counterAmount)) : null;
+    if (b.adminMessage !== undefined) r.adminMessage = String(b.adminMessage).slice(0, 1000);
+    if (b.adminNote !== undefined) r.adminNote = String(b.adminNote).slice(0, 2000);
+    if (b.finalPrice !== undefined) r.finalPrice = b.finalPrice ? Number(b.finalPrice) : null;
+    const lots: any[] = (await kv.get("curated_lots")) || [];
+    const lot = lots.find((l) => l.id === r.lotId);
+
+    // Remboursements automatiques
+    let refunded = 0;
+    try {
+      if (r.status !== previousStatus && ["lost", "refused", "cancelled"].includes(r.status)) {
+        refunded = await refundLotRequest(r, Number(r.amountPaid) || 0); // tout
+      } else if (r.status === "won" && r.finalPrice && previousStatus !== "won") {
+        r.finalTotal = lotTotal(Number(r.finalPrice), lot);
+        refunded = await refundLotRequest(r, (Number(r.amountPaid) || 0) - r.finalTotal); // la différence
+      }
+    } catch (err: any) {
+      console.error("Refund error:", err);
+      return c.json({ error: `Remboursement Stripe impossible : ${err.message}. Statut non modifié.` }, 502);
+    }
+    if (refunded > 0) r.lastRefund = { amount: refunded, at: new Date().toISOString() };
+
+    r.updatedAt = new Date().toISOString();
+    await kv.set("curated_lot_requests", reqs);
+    if (b.notify !== false && r.status !== previousStatus) {
+      await sendLotRequestEmail(r, lot);
+    }
+    return c.json(r);
+  });
+
   // ── Sections Configuration ───────────────────────────────────────────────────
 
   // Sections Configuration
@@ -1394,8 +1960,8 @@ router.post("/signup", async (c) => {
             arrivage: true,
             stockLimite: false
           },
-          bannerMessage1: 'Derniers arrivages : +250 produits cette semaine',
-          bannerMessage2: '120 MacBook Pro M3'
+          bannerMessage1: 'Nouveaux lots chaque semaine',
+          bannerMessage2: ''
         });
       }
       return c.json(config);
@@ -1405,7 +1971,7 @@ router.post("/signup", async (c) => {
     }
   });
 
-  router.post("/sections", async (c) => {
+  router.post("/sections", requireAdmin, async (c) => {
     try {
       const config = await c.req.json();
       await kv.set("sections:config", config);

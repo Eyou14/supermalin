@@ -1,5 +1,5 @@
 import { ImageWithFallback } from "./figma/ImageWithFallback";
-import { Search, ShoppingCart, User, Gavel, LayoutGrid, Info, HelpCircle, Menu, X, Zap, ShieldCheck, Home, Store, ArrowLeftRight } from "lucide-react";
+import { Search, ShoppingCart, User, Gavel, LayoutGrid, Info, HelpCircle, Menu, X, Zap, ShieldCheck, Home, Store, ArrowLeftRight, Sparkles } from "lucide-react";
 import { useState, useRef, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router";
 import { motion, AnimatePresence } from "motion/react";
@@ -39,6 +39,7 @@ export const Header = ({
     { id: 'shop', label: 'Boutique', icon: ShoppingCart, path: '/boutique' },
     { id: 'auctions', label: 'Enchères', icon: Gavel, path: '/boutique?type=auction' },
     { id: 'nouveaux-arrivages', label: 'Arrivages', icon: Zap, path: '/nouveaux-arrivages' },
+    { id: 'lots-a-saisir', label: 'Lots à saisir', icon: Sparkles, path: '/lots-a-saisir' },
     { id: 'depot-vente', label: 'Vendre', icon: ArrowLeftRight, path: '/depot-vente' },
     { id: 'contact', label: 'Contact', icon: Info, path: '/contact' },
     ...(isAdmin ? [{ id: 'admin', label: 'Admin', icon: ShieldCheck, path: '/admin' }] : []),

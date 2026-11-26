@@ -5,7 +5,10 @@ import { ProductCard, Product } from '../components/ProductCard';
 import { MOCK_PRODUCTS } from '../mockData';
 import { AppContext } from '../layouts/RootLayout';
 import { projectId, publicAnonKey } from '/utils/supabase/info';
-import { ChevronRight, ShieldCheck, TruckIcon, RefreshCcw, Gavel, Clock } from 'lucide-react';
+import { ChevronRight, Gavel, Clock } from 'lucide-react';
+import { SiteExclusives } from '../components/home/SiteExclusives';
+import { HomeLotsSection } from '../components/home/HomeLotsSection';
+import { AlertsSignup } from '../components/home/AlertsSignup';
 import { toast } from 'sonner';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
@@ -136,16 +139,8 @@ export const HomePage: React.FC = () => {
     navigate(routes[page] || '/');
   };
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center h-[400px]">
-        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-orange-600" />
-      </div>
-    );
-  }
-
   return (
-    <div className="space-y-20">
+    <div className="space-y-20 pb-20">
       <Hero onNavigate={handleNavigate} />
 
       {/* Enchères en direct */}
@@ -188,9 +183,42 @@ export const HomePage: React.FC = () => {
         </div>
       )}
 
+      {/* Latest Products */}
+      {(isLoading || products.length > 0) && (
+      <div className="container mx-auto px-4">
+        <div className="flex items-center justify-between mb-8">
+          <h2 className="text-3xl md:text-4xl font-black text-gray-900 tracking-tight">Dernières pépites</h2>
+          <button 
+            onClick={() => navigate('/boutique')} 
+            className="text-orange-600 font-bold flex items-center gap-2 hover:gap-3 transition-all"
+          >
+            Tout voir <ChevronRight size={20} />
+          </button>
+        </div>
+        {isLoading ? (
+          <div className="flex items-center justify-center h-64">
+            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-orange-600" />
+          </div>
+        ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+          {products.slice(0, 8).map(product => (
+            <ProductCard 
+              key={product.id} 
+              product={product} 
+              onClick={() => navigate(`/boutique/${product.id}`)}
+              onAction={(e) => handleAddToCart(e, product)}
+              onWishlist={(e) => handleToggleWishlist(e, product.id)}
+              isWishlisted={wishlist?.includes(product.id) || false}
+            />
+          ))}
+        </div>
+        )}
+      </div>
+      )}
+
       {/* Categories Section */}
       <div className="container mx-auto px-4">
-        <h2 className="text-3xl font-black text-gray-900 mb-8 text-center">Nos Catégories</h2>
+        <h2 className="text-3xl md:text-4xl font-black text-gray-900 tracking-tight mb-8">Par catégorie</h2>
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
           {categories.map((cat) => (
             <button
@@ -207,61 +235,11 @@ export const HomePage: React.FC = () => {
         </div>
       </div>
 
-      {/* Latest Products */}
-      <div className="container mx-auto px-4">
-        <div className="flex items-center justify-between mb-8">
-          <h2 className="text-3xl font-black text-gray-900">Dernières Pépites</h2>
-          <button 
-            onClick={() => navigate('/boutique')} 
-            className="text-orange-600 font-bold flex items-center gap-2 hover:gap-3 transition-all"
-          >
-            Tout voir <ChevronRight size={20} />
-          </button>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
-          {products.slice(0, 8).map(product => (
-            <ProductCard 
-              key={product.id} 
-              product={product} 
-              onClick={() => navigate(`/boutique/${product.id}`)}
-              onAction={(e) => handleAddToCart(e, product)}
-              onWishlist={(e) => handleToggleWishlist(e, product.id)}
-              isWishlisted={wishlist?.includes(product.id) || false}
-            />
-          ))}
-        </div>
-      </div>
+      <SiteExclusives />
 
-      {/* Trust Section */}
-      <div className="bg-gradient-to-br from-blue-50 to-orange-50 py-16">
-        <div className="container mx-auto px-4">
-          <h2 className="text-3xl font-black text-center mb-12">Pourquoi SuperMalin ?</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
-            <div className="text-center">
-              <div className="bg-orange-600 text-white w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
-                <ShieldCheck size={32} />
-              </div>
-              <h3 className="font-bold text-xl mb-2">Paiement Sécurisé</h3>
-              <p className="text-gray-600">Protection Stripe & paiement 100% sécurisé</p>
-            </div>
-            <div className="text-center">
-              <div className="bg-orange-600 text-white w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
-                <TruckIcon size={32} />
-              </div>
-              <h3 className="font-bold text-xl mb-2">Expédition 24/48h</h3>
-              <p className="text-gray-600">Mondial Relay ou Chronopost — Livraison offerte dès 50€</p>
-            </div>
-            <div className="text-center">
-              <div className="bg-orange-600 text-white w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
-                <RefreshCcw size={32} />
-              </div>
-              <h3 className="font-bold text-xl mb-2">Retours 14 jours</h3>
-              <p className="text-gray-600">Satisfait ou remboursé sans condition</p>
-            </div>
-          </div>
-        </div>
-      </div>
+      <HomeLotsSection />
 
+      <AlertsSignup />
     </div>
   );
 };

@@ -33,7 +33,7 @@ export const Footer = ({ onNavigate }: { onNavigate?: (page: string) => void }) 
           <div className="space-y-6">
             <Logo />
             <p className="text-gray-500 text-sm leading-relaxed">
-              Plateforme française de déstockage. Arrivages fréquents, prix justes et transparents.
+              Les bonnes affaires des liquidations européennes : lots triés, photographiés et vendus au juste prix.
             </p>
           </div>
 
