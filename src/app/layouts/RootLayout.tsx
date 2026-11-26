@@ -99,7 +99,7 @@ export const RootLayout: React.FC = () => {
         setUser(session.user);
         setIsLoggedIn(true);
         resetUserState();
-        await fetchUserProfile(session.user.id);
+        await fetchUserProfile(session.user.id, session.access_token);
       } else {
         setUser(null);
         setIsLoggedIn(false);
@@ -110,12 +110,15 @@ export const RootLayout: React.FC = () => {
     }
   };
 
- const fetchUserProfile = async (userId: string) => {
+ // Le jeton est passé explicitement : appeler supabase.auth.getSession() pendant un
+ // événement onAuthStateChange bloque le client Supabase et renvoie une session vide (→ 403).
+ const fetchUserProfile = async (userId: string, accessToken?: string) => {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 6000);
   try {
+    const authorization = accessToken ? `Bearer ${accessToken}` : await authHeader();
     const response = await fetch(`${API_URL}/profile/${userId}`, {
-      headers: { Authorization: await authHeader() },
+      headers: { Authorization: authorization },
       signal: controller.signal,
     });
     clearTimeout(timeout);
@@ -129,6 +132,12 @@ export const RootLayout: React.FC = () => {
       return;
     }
 
+    // Accès refusé ou autre erreur : on ne tente surtout pas de recréer le profil
+    if (response.status !== 404) {
+      console.warn('⚠️ Profil inaccessible:', response.status);
+      return;
+    }
+
     // Ne jamais écraser un admin si le profil n'existe pas dans le KV store
     console.warn('⚠️ Profil absent du KV store, création légère sans override du rôle');
     const controller2 = new AbortController();
@@ -137,7 +146,7 @@ export const RootLayout: React.FC = () => {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: await authHeader(),
+        Authorization: authorization,
       },
       body: JSON.stringify({ userId }),
       signal: controller2.signal,
@@ -201,17 +210,23 @@ export const RootLayout: React.FC = () => {
     } = supabase.auth.onAuthStateChange(async (event, session) => {
       console.log('🔄 Auth state changed:', event, session?.user?.email);
 
+      // Ne rien « await » sur le client Supabase dans ce callback (risque de blocage) :
+      // on reporte l'appel réseau juste après l'événement, avec le jeton fourni.
       if (event === 'SIGNED_IN' && session?.user?.id) {
         setUser(session.user);
         setIsLoggedIn(true);
         resetUserState();
-        await fetchUserProfile(session.user.id);
+        const { id } = session.user;
+        const token = session.access_token;
+        setTimeout(() => fetchUserProfile(id, token), 0);
       } else if (event === 'SIGNED_OUT') {
         setUser(null);
         setIsLoggedIn(false);
         resetUserState();
       } else if (event === 'TOKEN_REFRESHED' && session?.user?.id) {
-        await fetchUserProfile(session.user.id);
+        const { id } = session.user;
+        const token = session.access_token;
+        setTimeout(() => fetchUserProfile(id, token), 0);
       }
     });
 

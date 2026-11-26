@@ -46,6 +46,7 @@ import { Logo } from './Logo';
 import { CuratedLotsAdmin } from './admin/CuratedLotsAdmin';
 import { ProductImport } from './admin/ProductImport';
 import { AlertComposer } from './admin/AlertComposer';
+import { getAccessToken } from '../services/auth';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 const supabaseClient = createClient(`https://${projectId}.supabase.co`, publicAnonKey);
@@ -101,10 +102,8 @@ interface TransactionData {
 }
 
 // Helper: récupère le JWT de la session admin courante pour les routes /admin/*
-const getAdminToken = async (): Promise<string> => {
-  const { data } = await supabaseClient.auth.getSession();
-  return data.session?.access_token || publicAnonKey;
-};
+// Jeton de la session admin (même client Supabase que le reste du site)
+const getAdminToken = async (): Promise<string> => (await getAccessToken()) || publicAnonKey;
 
 export const AdminDashboard = () => {
   const [activeTab, setActiveTab] = useState<'requests' | 'inventory' | 'users' | 'transactions' | 'orders' | 'customization' | 'arrivals' | 'promos' | 'depot-vente' | 'alerts' | 'curated-lots'>('requests');

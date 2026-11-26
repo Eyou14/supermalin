@@ -1,5 +1,6 @@
 import { projectId, publicAnonKey } from '/utils/supabase/info';
 import { supabase } from '../../utils/supabase/client';
+import { getAccessToken } from './auth';
 
 export const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 
@@ -98,10 +99,7 @@ export const timeLeft = (closesAt: string | null) => {
   return { closed: false, label, urgent: ms < 86400000 };
 };
 
-const userToken = async () => {
-  const { data } = await supabase.auth.getSession();
-  return data.session?.access_token || null;
-};
+const userToken = () => getAccessToken();
 
 const call = async (path: string, init: RequestInit = {}, auth: 'anon' | 'user' = 'anon') => {
   const token = auth === 'user' ? await userToken() : publicAnonKey;
