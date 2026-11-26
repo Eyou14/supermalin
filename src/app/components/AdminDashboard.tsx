@@ -44,6 +44,8 @@ import { projectId, publicAnonKey } from 'utils/supabase/info';
 import { Product } from './ProductCard';
 import { Logo } from './Logo';
 import { CuratedLotsAdmin } from './admin/CuratedLotsAdmin';
+import { ProductImport } from './admin/ProductImport';
+import { AlertComposer } from './admin/AlertComposer';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 const supabaseClient = createClient(`https://${projectId}.supabase.co`, publicAnonKey);
@@ -115,6 +117,7 @@ export const AdminDashboard = () => {
   const [transactions, setTransactions] = useState<TransactionData[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isImportOpen, setIsImportOpen] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<UserProfileData | null>(null);
@@ -293,7 +296,7 @@ export const AdminDashboard = () => {
     try {
       await fetch(`${API_URL}/admin/depot-vente/${id}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${publicAnonKey}` },
+        headers: { Authorization: `Bearer ${await getAdminToken()}` },
       });
       setDepotVenteList((prev) => prev.filter((s) => s.id !== id));
       toast.success('Demande supprimée');
@@ -323,7 +326,7 @@ export const AdminDashboard = () => {
     setIsArrivalsLoading(true);
     try {
       const res = await fetch(`${API_URL}/arrivals`, {
-        headers: { Authorization: `Bearer ${publicAnonKey}` },
+        headers: { Authorization: `Bearer ${await getAdminToken()}` },
       });
       const data = await res.json();
       setArrivals(Array.isArray(data) ? data : []);
@@ -340,7 +343,7 @@ export const AdminDashboard = () => {
     try {
       const res = await fetch(`${API_URL}/arrivals`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${publicAnonKey}`, 'Content-Type': 'application/json' },
+        headers: { Authorization: `Bearer ${await getAdminToken()}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: newArrivalForm.name,
           description: newArrivalForm.description,
@@ -363,7 +366,7 @@ export const AdminDashboard = () => {
     try {
       const res = await fetch(`${API_URL}/arrivals/${id}/publish`, {
         method: 'PUT',
-        headers: { Authorization: `Bearer ${publicAnonKey}` },
+        headers: { Authorization: `Bearer ${await getAdminToken()}` },
       });
       if (!res.ok) throw new Error();
       toast.success('Lot publié ! La bannière a été mise à jour automatiquement.');
@@ -379,7 +382,7 @@ export const AdminDashboard = () => {
     try {
       await fetch(`${API_URL}/arrivals/${id}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${publicAnonKey}` },
+        headers: { Authorization: `Bearer ${await getAdminToken()}` },
       });
       toast.success('Lot supprimé');
       loadArrivals();
@@ -393,9 +396,10 @@ export const AdminDashboard = () => {
     if (!shippingOrder) return;
     setIsShipping(true);
     try {
+      const shipToken = await getAdminToken();
       const response = await fetch(`${API_URL}/orders/${shippingOrder.id}/ship`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${publicAnonKey}` },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${shipToken}` },
         body: JSON.stringify({ trackingNumber: trackingNumber.trim() || null, carrier: carrier || null }),
       });
       if (!response.ok) {
@@ -407,7 +411,7 @@ export const AdminDashboard = () => {
       setTrackingNumber('');
       setCarrier('Colissimo');
       // Rafraîchir les commandes
-      const res = await fetch(`${API_URL}/orders`, { headers: { Authorization: `Bearer ${publicAnonKey}` } });
+      const res = await fetch(`${API_URL}/orders`, { headers: { Authorization: `Bearer ${shipToken}` } });
       if (res.ok) setOrders(await res.json());
     } catch (e: any) {
       toast.error(e.message || 'Erreur lors de l\'expédition');
@@ -460,7 +464,7 @@ export const AdminDashboard = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${publicAnonKey}`,
+          Authorization: `Bearer ${await getAdminToken()}`,
         },
         body: JSON.stringify(productData),
       });
@@ -554,7 +558,7 @@ export const AdminDashboard = () => {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${publicAnonKey}`,
+          Authorization: `Bearer ${await getAdminToken()}`,
         },
         body: JSON.stringify(updates),
       });
@@ -595,7 +599,7 @@ export const AdminDashboard = () => {
   const loadSectionsConfig = async () => {
     try {
       const response = await fetch(`${API_URL}/sections`, {
-        headers: { Authorization: `Bearer ${publicAnonKey}` },
+        headers: { Authorization: `Bearer ${await getAdminToken()}` },
       });
       if (response.ok) {
         const config = await response.json();
@@ -650,8 +654,9 @@ export const AdminDashboard = () => {
       else if (activeTab === 'transactions') endpoint = '/transactions';
       else if (activeTab === 'orders') endpoint = '/orders';
 
+      const token = await getAdminToken();
       const response = await fetch(`${API_URL}${endpoint}`, {
-        headers: { Authorization: `Bearer ${publicAnonKey}` },
+        headers: { Authorization: `Bearer ${token}` },
       });
       const data = await response.json();
 
@@ -740,7 +745,7 @@ export const AdminDashboard = () => {
     try {
       const response = await fetch(`${API_URL}/products/${id}`, {
         method: 'DELETE',
-        headers: { Authorization: `Bearer ${publicAnonKey}` },
+        headers: { Authorization: `Bearer ${await getAdminToken()}` },
       });
       if (!response.ok) throw new Error();
       setInventory((prev) => prev.filter((p) => p.id !== id));
@@ -760,11 +765,12 @@ export const AdminDashboard = () => {
 
   const updateRequestStatus = async (id: string, status: string) => {
     try {
+      const token = await getAdminToken();
       const response = await fetch(`${API_URL}/requests/${id}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${publicAnonKey}`,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({ status }),
       });
@@ -860,12 +866,20 @@ export const AdminDashboard = () => {
               </div>
             )}
             {activeTab === 'inventory' && (
-              <button
-                onClick={() => setIsAddModalOpen(true)}
-                className="bg-orange-600 text-white px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2"
-              >
-                <Plus size={18} /> Article
-              </button>
+              <>
+                <button
+                  onClick={() => setIsImportOpen(true)}
+                  className="bg-white border border-gray-200 text-gray-700 px-4 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2"
+                >
+                  <Download size={16} className="rotate-180" /> Import CSV
+                </button>
+                <button
+                  onClick={() => setIsAddModalOpen(true)}
+                  className="bg-orange-600 text-white px-5 py-2.5 rounded-xl text-sm font-bold flex items-center gap-2"
+                >
+                  <Plus size={18} /> Article
+                </button>
+              </>
             )}
             {activeTab === 'users' && (
               <button
@@ -1407,6 +1421,14 @@ export const AdminDashboard = () => {
             <CuratedLotsAdmin />
           ) : activeTab === 'alerts' ? (
             <div className="max-w-4xl space-y-4">
+              <AlertComposer
+                subscriberCounts={(() => {
+                  const active = alertSubscribers.filter((s) => !s.unsubscribedAt);
+                  const counts: Record<string, number> = { all: active.length };
+                  ['arrivages', 'encheres', 'achat-assiste'].forEach((k) => { counts[k] = active.filter((s) => (s.interests || []).includes(k)).length; });
+                  return counts;
+                })()}
+              />
               <div className="bg-white rounded-3xl border border-gray-100 shadow-sm p-6 flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <p className="text-3xl font-black text-gray-900">{alertSubscribers.filter((s) => !s.unsubscribedAt).length}</p>
@@ -1674,6 +1696,9 @@ export const AdminDashboard = () => {
       </div>
 
       <AnimatePresence>
+        {isImportOpen && (
+          <ProductImport key="csv-import" onClose={() => setIsImportOpen(false)} onImported={() => fetchData()} />
+        )}
         {isAddModalOpen && (
           <div className="fixed inset-0 z-[200] flex items-center justify-center p-4">
             <motion.div

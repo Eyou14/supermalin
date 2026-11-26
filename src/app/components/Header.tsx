@@ -34,13 +34,22 @@ export const Header = ({
   const [showSearchResults, setShowSearchResults] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
 
+  // « Enchères » n'apparaît que s'il y a des enchères en cours (une rubrique vide fait « site abandonné »)
+  const [hasLiveAuctions, setHasLiveAuctions] = useState(false);
+  useEffect(() => {
+    fetch(`${API_URL}/auctions?status=active`, { headers: { Authorization: `Bearer ${publicAnonKey}` } })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list) => setHasLiveAuctions(Array.isArray(list) && list.length > 0))
+      .catch(() => setHasLiveAuctions(false));
+  }, []);
+
+  // « Vendre / Dépôt-vente » reste accessible depuis le pied de page
   const navItems = [
     { id: 'home', label: 'Accueil', icon: LayoutGrid, path: '/' },
     { id: 'shop', label: 'Boutique', icon: ShoppingCart, path: '/boutique' },
-    { id: 'auctions', label: 'Enchères', icon: Gavel, path: '/boutique?type=auction' },
+    ...(hasLiveAuctions ? [{ id: 'auctions', label: 'Enchères', icon: Gavel, path: '/boutique?type=auction' }] : []),
     { id: 'nouveaux-arrivages', label: 'Arrivages', icon: Zap, path: '/nouveaux-arrivages' },
     { id: 'lots-a-saisir', label: 'Lots à saisir', icon: Sparkles, path: '/lots-a-saisir' },
-    { id: 'depot-vente', label: 'Vendre', icon: ArrowLeftRight, path: '/depot-vente' },
     { id: 'contact', label: 'Contact', icon: Info, path: '/contact' },
     ...(isAdmin ? [{ id: 'admin', label: 'Admin', icon: ShieldCheck, path: '/admin' }] : []),
   ];
@@ -137,6 +146,7 @@ export const Header = ({
   const bottomNavItems = [
     { id: 'home', label: 'Accueil', icon: Home, path: '/' },
     { id: 'shop', label: 'Boutique', icon: Store, path: '/boutique' },
+    { id: 'lots', label: 'Lots', icon: Sparkles, path: '/lots-a-saisir' },
     { id: 'cart', label: 'Panier', icon: ShoppingCart, path: '/panier', badge: cartCount },
     { id: 'profile', label: 'Compte', icon: User, path: '/profil' },
   ];

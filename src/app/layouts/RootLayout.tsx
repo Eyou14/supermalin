@@ -9,6 +9,7 @@ import { DevBanner } from '../components/DevBanner';
 import { Toaster } from 'sonner';
 import { supabase } from '/src/utils/supabase/client';
 import { projectId, publicAnonKey } from '/utils/supabase/info';
+import { authHeader } from '../services/auth';
 import { Product } from '../components/ProductCard';
 import { Elements } from '@stripe/react-stripe-js';
 import { loadStripe } from '@stripe/stripe-js';
@@ -114,7 +115,7 @@ export const RootLayout: React.FC = () => {
   const timeout = setTimeout(() => controller.abort(), 6000);
   try {
     const response = await fetch(`${API_URL}/profile/${userId}`, {
-      headers: { Authorization: `Bearer ${publicAnonKey}` },
+      headers: { Authorization: await authHeader() },
       signal: controller.signal,
     });
     clearTimeout(timeout);
@@ -136,7 +137,7 @@ export const RootLayout: React.FC = () => {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${publicAnonKey}`,
+        Authorization: await authHeader(),
       },
       body: JSON.stringify({ userId }),
       signal: controller2.signal,
@@ -176,7 +177,7 @@ export const RootLayout: React.FC = () => {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${publicAnonKey}`,
+          Authorization: await authHeader(),
         },
         body: JSON.stringify(safeUpdates),
       });
@@ -256,6 +257,8 @@ export const RootLayout: React.FC = () => {
       contact: '/contact',
       'nouveaux-arrivages': '/nouveaux-arrivages',
       'depot-vente': '/depot-vente',
+      'lots-a-saisir': '/lots-a-saisir',
+      lots: '/lots-a-saisir',
     };
 
     navigate(routes[page] || '/');

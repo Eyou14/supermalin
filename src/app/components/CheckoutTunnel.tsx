@@ -22,6 +22,7 @@ import confetti from 'canvas-confetti';
 import { toast } from 'sonner';
 import { useStripe, useElements, CardElement } from '@stripe/react-stripe-js';
 import { projectId, publicAnonKey } from '/utils/supabase/info';
+import { authHeader } from '../services/auth';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 interface CheckoutTunnelProps {
@@ -29,7 +30,7 @@ interface CheckoutTunnelProps {
   total: number;
   walletBalance: number;
   profile: any;
-  onComplete: (useWallet: boolean, shippingMethod: string, shippingCost: number) => void;
+  onComplete: (useWallet: boolean, shippingMethod: string, shippingCost: number, payment?: { paymentIntentId?: string | null; promoCode?: string | null; address?: { address: string; postalCode: string; city: string } }) => void;
   onBack: () => void;
 }
 
@@ -172,7 +173,7 @@ export const CheckoutTunnel: React.FC<CheckoutTunnelProps> = ({
       setStep('payment');
     } else if (step === 'payment') {
       if (finalTotal === 0) {
-        handleSuccess();
+        handleSuccess(null);
         return;
       }
 
@@ -186,16 +187,16 @@ export const CheckoutTunnel: React.FC<CheckoutTunnelProps> = ({
       try {
         const response = await fetch(`${API_URL}/checkout/create-payment-intent`, {
           method: 'POST',
-          headers: { 
+          headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${publicAnonKey}` 
+            'Authorization': await authHeader(),
           },
+          // Le serveur recalcule seul le montant à partir des articles (prix catalogue)
           body: JSON.stringify({
-            cart: cart?.map(p => ({ id: p.id, name: p.name })) || [],
-            userId: profile?.userId,
-            amount: finalTotal,
+            items: cart?.map(p => p.id) || [],
             shippingMethod,
-            useWallet
+            useWallet,
+            promoCode: appliedPromo?.code || null,
           })
         });
 
@@ -203,6 +204,14 @@ export const CheckoutTunnel: React.FC<CheckoutTunnelProps> = ({
 
         if (data.error) {
           throw new Error(data.error);
+        }
+        if (!data.clientSecret) {
+          // Rien à payer par carte (portefeuille / promo couvrent tout)
+          handleSuccess(null);
+          return;
+        }
+        if (Math.abs(Number(data.amount) - finalTotal) > 0.01) {
+          toast.info(`Montant mis à jour : ${Number(data.amount).toFixed(2)} € (prix actuels du catalogue)`);
         }
 
         const cardElement = elements.getElement(CardElement);
@@ -224,7 +233,7 @@ export const CheckoutTunnel: React.FC<CheckoutTunnelProps> = ({
         }
 
         if (paymentIntent?.status === 'succeeded') {
-          handleSuccess();
+          handleSuccess(paymentIntent.id);
         } else {
           throw new Error('Le paiement n\'a pas abouti');
         }
@@ -235,7 +244,7 @@ export const CheckoutTunnel: React.FC<CheckoutTunnelProps> = ({
     }
   };
 
-  const handleSuccess = () => {
+  const handleSuccess = (paymentIntentId: string | null) => {
     setIsProcessing(false);
     setStep('confirmation');
     confetti({
@@ -244,7 +253,11 @@ export const CheckoutTunnel: React.FC<CheckoutTunnelProps> = ({
       origin: { y: 0.6 },
       colors: ['#f97316', '#3b82f6', '#ffffff']
     });
-    onComplete(useWallet, shippingMethod, shippingCost);
+    onComplete(useWallet, shippingMethod, shippingCost, {
+      paymentIntentId,
+      promoCode: appliedPromo?.code || null,
+      address: { address, postalCode, city },
+    });
   };
 
   return (

@@ -295,7 +295,7 @@ export const CuratedLotsAdmin: React.FC = () => {
 
       {/* Formulaire lot */}
       {editing && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-start justify-center overflow-y-auto p-4">
+        <div className="fixed inset-0 z-[200] bg-black/50 flex items-start justify-center overflow-y-auto p-4">
           <div className="bg-white rounded-3xl w-full max-w-3xl my-8 p-6 md:p-8 space-y-5">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-black">{editing.id ? 'Modifier le lot' : 'Nouveau lot à saisir'}</h2>

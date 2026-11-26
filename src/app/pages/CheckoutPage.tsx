@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { AppContext } from '../layouts/RootLayout';
 import { CheckoutTunnel } from '../components/CheckoutTunnel';
 import { projectId, publicAnonKey } from '/utils/supabase/info';
+import { authHeader } from '../services/auth';
 import { toast } from 'sonner';
 import confetti from 'canvas-confetti';
 
@@ -24,34 +25,31 @@ export const CheckoutPage: React.FC = () => {
   // Ensure cartTotal is always a valid number
   const cartTotal = cart?.reduce((sum, item) => sum + (Number(item.price) || 0), 0) || 0;
 
-  const finalizeCheckout = async (usedWallet: boolean, shippingMethod: string, shippingCost: number) => {
+  const finalizeCheckout = async (
+    usedWallet: boolean,
+    shippingMethod: string,
+    shippingCost: number,
+    payment?: { paymentIntentId?: string | null; promoCode?: string | null; address?: { address: string; postalCode: string; city: string } }
+  ) => {
     try {
-      // Calculer le montant du wallet utilisé
-      const walletUsed = usedWallet ? Math.min(walletBalance, cartTotal) : 0;
-      const remainingTotal = cartTotal - walletUsed;
-      const finalTotal = remainingTotal + shippingCost;
-
+      // Le serveur vérifie le paiement auprès de Stripe et recalcule tous les montants
       const orderData = {
-        userId: user?.id || 'anonymous',
-        items: cart,
-        total: finalTotal,
-        walletUsed,
-        shippingCost,
+        items: cart.map((p) => p.id),
+        useWallet: usedWallet,
         shippingMethod,
-        paymentMethod: usedWallet ? 'wallet' : 'stripe',
-        status: 'paid',
+        promoCode: payment?.promoCode || null,
+        paymentIntentId: payment?.paymentIntentId || null,
         shippingInfo: {
-          email: user?.email || 'guest@example.com',
-          name: user?.user_metadata?.name || userProfile?.name || 'Client'
+          name: user?.user_metadata?.name || userProfile?.name || 'Client',
+          ...(payment?.address || {}),
         },
-        createdAt: new Date().toISOString()
       };
 
       const response = await fetch(`${API_URL}/orders`, {
         method: 'POST',
-        headers: { 
+        headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${publicAnonKey}` 
+          'Authorization': await authHeader(),
         },
         body: JSON.stringify(orderData)
       });

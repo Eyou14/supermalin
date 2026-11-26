@@ -65,6 +65,17 @@ const requireAdmin = async (c: Context, next: Next) => {
   }
 };
 
+// Autorise l'utilisateur à lire SES données (userId), ou un admin à tout lire
+const isSelfOrAdmin = async (c: Context, userId?: string | null): Promise<boolean> => {
+  const token = c.req.header("Authorization")?.replace("Bearer ", "").trim();
+  if (!token) return false;
+  const { data: { user }, error } = await supabase.auth.getUser(token);
+  if (error || !user) return false;
+  if (userId && user.id === userId) return true;
+  const profile = await kv.get(`profile:${user.id}`);
+  return profile?.role === 'admin';
+};
+
 const BUCKET_NAME = 'make-e62e42f7';
 
 const normalizeString = (value: unknown): string | null => {
@@ -202,7 +213,7 @@ const setupRoutes = (router: Hono) => {
     }
   });
 
-  router.post("/products", async (c) => {
+  router.post("/products", requireAdmin, async (c) => {
     try {
       const p = await c.req.json();
       const id = p.id || crypto.randomUUID();
@@ -239,7 +250,7 @@ const setupRoutes = (router: Hono) => {
     }
   });
 
-  router.put("/products/:id", async (c) => {
+  router.put("/products/:id", requireAdmin, async (c) => {
     const id = c.req.param('id');
     const updates = await c.req.json();
     const patch: any = { updated_at: new Date().toISOString() };
@@ -264,7 +275,7 @@ const setupRoutes = (router: Hono) => {
     return c.json(toProduct(data));
   });
 
-  router.delete("/products/:id", async (c) => {
+  router.delete("/products/:id", requireAdmin, async (c) => {
     const id = c.req.param('id');
     const { error } = await supabase.from('products').delete().eq('id', id);
     if (error) return c.json({ error: error.message }, 500);
@@ -498,6 +509,7 @@ const setupRoutes = (router: Hono) => {
   router.get("/profile/:id", async (c) => {
   try {
     const id = c.req.param('id');
+    if (!(await isSelfOrAdmin(c, id))) return c.json({ error: "Accès refusé" }, 403);
     const profile = await kv.get(`profile:${id}`);
 
     if (profile) {
@@ -531,8 +543,16 @@ const setupRoutes = (router: Hono) => {
   router.put("/profile/:id", async (c) => {
   try {
     const id = c.req.param('id');
+    if (!(await isSelfOrAdmin(c, id))) return c.json({ error: "Accès refusé" }, 403);
     const updates = await c.req.json();
     const existing = (await kv.get(`profile:${id}`)) || {};
+
+    // Le rôle ne peut être modifié que par un admin (jamais par l'utilisateur lui-même)
+    const token = c.req.header("Authorization")?.replace("Bearer ", "").trim() || "";
+    const { data: { user: caller } } = await supabase.auth.getUser(token);
+    const callerProfile = caller ? await kv.get(`profile:${caller.id}`) : null;
+    if (callerProfile?.role !== 'admin') delete updates.role;
+    delete updates.balance;
 
     const safeProfile = buildSafeProfile(id, existing, updates);
 
@@ -548,6 +568,7 @@ const setupRoutes = (router: Hono) => {
   router.post("/profile/:userId/avatar", async (c) => {
     try {
       const userId = c.req.param('userId');
+      if (!(await isSelfOrAdmin(c, userId))) return c.json({ error: "Accès refusé" }, 403);
       const formData = await c.req.formData();
       const file = formData.get('file') as File;
       
@@ -609,7 +630,7 @@ const setupRoutes = (router: Hono) => {
   });
 
   // Users (Admin only ideally, but for now we list all profiles)
-  router.get("/users", async (c) => {
+  router.get("/users", requireAdmin, async (c) => {
     try {
       const users = await kv.getByPrefix("profile:");
       return c.json(users);
@@ -708,12 +729,13 @@ const setupRoutes = (router: Hono) => {
   // Transactions
   router.get("/transactions", async (c) => {
     const userId = c.req.query('userId');
+    if (!(await isSelfOrAdmin(c, userId))) return c.json({ error: "Accès refusé" }, 403);
     const transactions = await kv.getByPrefix("transaction:");
     if (userId) return c.json(transactions.filter((t: any) => t.userId === userId));
     return c.json(transactions);
   });
 
-  router.post("/transactions", async (c) => {
+  router.post("/transactions", requireAdmin, async (c) => {
     try {
       const data = await c.req.json();
       const id = `TR-${crypto.randomUUID().split('-')[0].toUpperCase()}`;
@@ -737,6 +759,7 @@ const setupRoutes = (router: Hono) => {
   // Orders
   router.get("/orders", async (c) => {
     const userId = c.req.query('userId');
+    if (!(await isSelfOrAdmin(c, userId))) return c.json({ error: "Accès refusé" }, 403);
     const orders = await kv.getByPrefix("order:");
     if (userId) return c.json(orders.filter((o: any) => o.userId === userId));
     return c.json(orders.sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()));
@@ -744,43 +767,75 @@ const setupRoutes = (router: Hono) => {
 
   router.post("/orders", async (c) => {
     try {
-      const data = await c.req.json();
+      const user = await getUserFromRequest(c);
+      if (!user) return c.json({ error: "Connectez-vous pour commander" }, 401);
+      const body = await c.req.json();
+      const useWallet = body.useWallet ?? (body.paymentMethod === "wallet" || Number(body.walletUsed) > 0);
+      const quote = await quoteCart(user.id, { ...body, useWallet });
+
+      // Paiement : vérifié auprès de Stripe dès qu'il reste un montant à payer
+      let paymentIntentId: string | null = null;
+      if (quote.amountDue > 0) {
+        paymentIntentId = String(body.paymentIntentId || "");
+        if (!paymentIntentId) return c.json({ error: "Paiement manquant" }, 402);
+        if (await kv.get(`pi_used:${paymentIntentId}`)) return c.json({ error: "Ce paiement a déjà été utilisé" }, 409);
+        const pi = await getStripe().paymentIntents.retrieve(paymentIntentId);
+        if (pi.status !== "succeeded" || pi.metadata?.userId !== user.id || pi.metadata?.type !== "order") {
+          return c.json({ error: "Paiement non confirmé" }, 402);
+        }
+        if (pi.amount_received < Math.round(quote.amountDue * 100)) {
+          return c.json({ error: "Montant payé insuffisant — contactez-nous" }, 402);
+        }
+        await kv.set(`pi_used:${paymentIntentId}`, { at: new Date().toISOString() });
+      }
+
+      const data = {
+        userId: user.id,
+        items: quote.lines,
+        subtotal: quote.subtotal,
+        total: quote.amountDue,
+        walletUsed: quote.walletUsed,
+        shippingCost: quote.shippingCost,
+        shippingMethod: quote.shippingMethod,
+        discount: quote.discount,
+        promoCode: quote.promoCode,
+        paymentMethod: quote.amountDue > 0 ? "stripe" : "wallet",
+        paymentIntentId,
+        shippingInfo: {
+          email: user.email,
+          name: String(body.shippingInfo?.name || user.user_metadata?.name || "Client").slice(0, 120),
+          address: body.shippingInfo?.address ? String(body.shippingInfo.address).slice(0, 200) : undefined,
+          postalCode: body.shippingInfo?.postalCode ? String(body.shippingInfo.postalCode).slice(0, 10) : undefined,
+          city: body.shippingInfo?.city ? String(body.shippingInfo.city).slice(0, 100) : undefined,
+        },
+      };
       const id = `ORD-${crypto.randomUUID().split('-')[0].toUpperCase()}`;
-      const order = { ...data, id, createdAt: new Date().toISOString(), status: data.status || 'pending' };
-      
-      // Decrease stock for each item in the order
-      if (data.items && Array.isArray(data.items)) {
-        for (const item of data.items) {
-          const { data: prod } = await supabase
-            .from('products')
-            .select('stock')
-            .eq('id', item.id)
-            .single();
-          if (prod && prod.stock > 0) {
-            const newStock = Math.max(0, prod.stock - 1);
-            await supabase.from('products').update({
-              stock: newStock,
-              is_active: newStock > 0,
-              updated_at: new Date().toISOString()
-            }).eq('id', item.id);
-            console.log(`Stock decreased for product ${item.id}: ${newStock} remaining`);
-          }
+      const order = { ...data, id, createdAt: new Date().toISOString(), status: "paid" };
+
+      // Stock
+      for (const item of quote.lines) {
+        const { data: prod } = await supabase.from('products').select('stock').eq('id', item.id).single();
+        if (prod && prod.stock > 0) {
+          const newStock = Math.max(0, prod.stock - 1);
+          await supabase.from('products').update({
+            stock: newStock,
+            is_active: newStock > 0,
+            updated_at: new Date().toISOString()
+          }).eq('id', item.id);
         }
       }
-      
-      // Debit wallet if used
-      if (data.paymentMethod === 'wallet' && data.userId && data.total > 0) {
-        const profile = await kv.get(`profile:${data.userId}`) || { userId: data.userId, balance: 0 };
-        const amountToDebit = Math.min(profile.balance, data.total);
+
+      // Portefeuille
+      if (quote.walletUsed > 0) {
+        const profile = await kv.get(`profile:${user.id}`) || { userId: user.id, balance: 0 };
+        const amountToDebit = Math.min(Number(profile.balance) || 0, quote.walletUsed);
         if (amountToDebit > 0) {
-          profile.balance -= amountToDebit;
-          await kv.set(`profile:${data.userId}`, profile);
-          
-          // Create debit transaction
+          profile.balance = money(profile.balance - amountToDebit);
+          await kv.set(`profile:${user.id}`, profile);
           const transactionId = `TR-${crypto.randomUUID().split('-')[0].toUpperCase()}`;
           await kv.set(`transaction:${transactionId}`, {
             id: transactionId,
-            userId: data.userId,
+            userId: user.id,
             amount: amountToDebit,
             type: 'debit',
             label: `Paiement commande ${id}`,
@@ -789,14 +844,24 @@ const setupRoutes = (router: Hono) => {
           });
         }
       }
-      
+
+      // Utilisation du code promo
+      if (quote.promoCode) {
+        const promos: any[] = (await kv.get("promos:list")) || [];
+        const promo = promos.find((p) => p.code === quote.promoCode);
+        if (promo) {
+          promo.uses = (Number(promo.uses) || 0) + 1;
+          await kv.set("promos:list", promos);
+        }
+      }
+
       await kv.set(`order:${id}`, order);
       
       // Send confirmation email
       if (data.shippingInfo?.email && RESEND_API_KEY) {
         try {
           const itemsList = data.items?.map((item: any) => 
-            `<li style="margin-bottom: 8px;"><strong>${item.name}</strong> - ${item.price}€</li>`
+            `<li style="margin-bottom: 8px;"><strong>${escapeHtml(String(item.name))}</strong> - ${item.price}€</li>`
           ).join('') || '';
           
           await resend.emails.send({
@@ -809,7 +874,7 @@ const setupRoutes = (router: Hono) => {
                   <h1 style="color: white; margin: 0; font-size: 28px;">🎉 Commande Confirmée !</h1>
                 </div>
                 <div style="background: #ffffff; padding: 30px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 12px 12px;">
-                  <p style="font-size: 16px; color: #374151;">Bonjour <strong>${data.shippingInfo.name}</strong>,</p>
+                  <p style="font-size: 16px; color: #374151;">Bonjour <strong>${escapeHtml(data.shippingInfo.name)}</strong>,</p>
                   <p style="font-size: 16px; color: #374151;">Merci pour votre commande sur <strong style="color: #f97316;">SuperMalin</strong> ! 🚀</p>
                   
                   <div style="background: #f9fafb; padding: 20px; border-radius: 8px; margin: 20px 0;">
@@ -852,7 +917,7 @@ const setupRoutes = (router: Hono) => {
   });
 
   // Update order
-  router.put("/orders/:id", async (c) => {
+  router.put("/orders/:id", requireAdmin, async (c) => {
     const id = c.req.param('id');
     const updates = await c.req.json();
     const existing = await kv.get(`order:${id}`);
@@ -863,7 +928,7 @@ const setupRoutes = (router: Hono) => {
   });
 
   // Ship order — met à jour le statut + envoie l'email d'expédition au client
-  router.post("/orders/:id/ship", async (c) => {
+  router.post("/orders/:id/ship", requireAdmin, async (c) => {
     try {
       const id = c.req.param('id');
       const { trackingNumber, carrier } = await c.req.json().catch(() => ({}));
@@ -944,7 +1009,7 @@ const setupRoutes = (router: Hono) => {
   });
 
   // Requests (Buybacks/Consignment)
-  router.get("/requests", async (c) => {
+  router.get("/requests", requireAdmin, async (c) => {
     const requests = await kv.getByPrefix("request:");
     return c.json(requests);
   });
@@ -961,7 +1026,7 @@ const setupRoutes = (router: Hono) => {
     }
   });
 
-  router.put("/requests/:id", async (c) => {
+  router.put("/requests/:id", requireAdmin, async (c) => {
     const id = c.req.param('id');
     const updates = await c.req.json();
     const existing = await kv.get(`request:${id}`);
@@ -972,17 +1037,102 @@ const setupRoutes = (router: Hono) => {
   });
 
   // Stripe
+  // ── Panier : le montant est TOUJOURS recalculé ici, jamais repris du navigateur ──
+  const SHOP_FREE_SHIPPING_THRESHOLD = 50;
+  const SHOP_SHIPPING: Record<string, number> = { colissimo: 5.90, chronopost: 9.90, retrait: 0 };
+  const money = (n: number) => Math.round(n * 100) / 100;
+
+  const quoteCart = async (userId: string, body: any) => {
+    const ids: string[] = (Array.isArray(body.items) ? body.items : body.cart || [])
+      .map((i: any) => (typeof i === "string" ? i : i?.id))
+      .filter(Boolean);
+    if (ids.length === 0) throw new Error("Panier vide");
+
+    const unique = Array.from(new Set(ids));
+    const { data: rows, error } = await supabase.from("products").select("*").in("id", unique);
+    if (error) throw new Error("Catalogue indisponible");
+    const auctionMap = await fetchAuctionsByProduct(unique);
+
+    const lines = ids.map((id) => {
+      const row = (rows || []).find((r: any) => r.id === id);
+      if (!row || row.is_active === false || !(Number(row.stock) > 0)) {
+        throw new Error(`« ${row?.title || "Un article"} » n'est plus disponible`);
+      }
+      let price = Number(row.price);
+      if (row.type === "auction") {
+        const a = auctionMap[id];
+        if (a && a.status !== "active" && a.winner_id && a.winner_id === userId) {
+          price = Number(a.current_price); // enchère remportée par ce client
+        } else if (a && a.status === "active" && a.buy_now_price != null) {
+          price = Number(a.buy_now_price); // achat immédiat
+        } else {
+          throw new Error(`« ${row.title} » est une enchère : achat immédiat indisponible`);
+        }
+      }
+      if (!(price > 0)) throw new Error(`Prix invalide pour « ${row.title} »`);
+      return { id, name: row.title, price: money(price), image: row.image_url ?? undefined };
+    });
+    // Un même article unique ne peut pas être commandé plus de fois que son stock
+    for (const id of unique) {
+      const qty = ids.filter((x) => x === id).length;
+      const row = (rows || []).find((r: any) => r.id === id);
+      if (qty > Number(row?.stock || 0)) throw new Error(`Stock insuffisant pour « ${row?.title} »`);
+    }
+
+    const subtotal = money(lines.reduce((s, l) => s + l.price, 0));
+    const method = String(body.shippingMethod || "colissimo");
+    if (!(method in SHOP_SHIPPING)) throw new Error("Mode de livraison indisponible");
+    const shippingCost = method === "colissimo" && subtotal >= SHOP_FREE_SHIPPING_THRESHOLD ? 0 : SHOP_SHIPPING[method];
+
+    // Code promo (mêmes règles que /promo/validate, calculé sur le sous-total)
+    let discount = 0;
+    let promoCode: string | null = null;
+    if (body.promoCode) {
+      const promos: any[] = (await kv.get("promos:list")) || [];
+      const promo = promos.find((p) => p.code.toUpperCase() === String(body.promoCode).toUpperCase().trim());
+      const valid = promo && promo.is_active
+        && !(promo.expires_at && new Date(promo.expires_at) < new Date())
+        && !(promo.max_uses !== null && promo.max_uses !== undefined && promo.uses >= promo.max_uses)
+        && !(promo.min_order > 0 && subtotal < promo.min_order);
+      if (!valid) throw new Error("Code promo invalide ou expiré");
+      discount = promo.type === "percent" ? money(subtotal * promo.amount / 100) : Math.min(promo.amount, subtotal);
+      promoCode = promo.code;
+    }
+
+    // Portefeuille
+    let walletUsed = 0;
+    if (body.useWallet) {
+      const profile = (await kv.get(`profile:${userId}`)) || { balance: 0 };
+      walletUsed = money(Math.min(Number(profile.balance) || 0, subtotal));
+    }
+
+    const amountDue = money(Math.max(0, subtotal - walletUsed + shippingCost - discount));
+    return { lines, subtotal, shippingMethod: method, shippingCost, discount, promoCode, walletUsed, amountDue };
+  };
+
   router.post("/checkout/create-payment-intent", async (c) => {
     try {
-      const { cart, userId, amount } = await c.req.json();
+      const user = await getUserFromRequest(c);
+      if (!user) return c.json({ error: "Connectez-vous pour payer" }, 401);
+      const body = await c.req.json();
+      const quote = await quoteCart(user.id, body);
+      if (quote.amountDue <= 0) return c.json({ clientSecret: null, amount: 0, quote });
       const paymentIntent = await getStripe().paymentIntents.create({
-        amount: Math.round(amount * 100),
+        amount: Math.round(quote.amountDue * 100),
         currency: "eur",
-        metadata: { userId, cartCount: cart?.length || 0 },
+        receipt_email: user.email || undefined,
+        metadata: {
+          type: "order",
+          userId: user.id,
+          items: quote.lines.map((l) => l.id).join(",").slice(0, 490),
+          shippingMethod: quote.shippingMethod,
+          walletUsed: String(quote.walletUsed),
+          promoCode: quote.promoCode || "",
+        },
       });
-      return c.json({ clientSecret: paymentIntent.client_secret });
-    } catch (e) {
-      return c.json({ error: e.message }, 500);
+      return c.json({ clientSecret: paymentIntent.client_secret, paymentIntentId: paymentIntent.id, amount: quote.amountDue, quote });
+    } catch (e: any) {
+      return c.json({ error: e.message }, 400);
     }
   });
 
@@ -1167,7 +1317,7 @@ router.post("/signup", async (c) => {
     }
   });
 
-  router.post("/arrivals", async (c) => {
+  router.post("/arrivals", requireAdmin, async (c) => {
     try {
       const body = await c.req.json();
       const arrivals: any[] = (await kv.get("arrivals:list")) || [];
@@ -1188,7 +1338,7 @@ router.post("/signup", async (c) => {
     }
   });
 
-  router.put("/arrivals/:id/publish", async (c) => {
+  router.put("/arrivals/:id/publish", requireAdmin, async (c) => {
     try {
       const id = c.req.param("id");
       const arrivals: any[] = (await kv.get("arrivals:list")) || [];
@@ -1212,7 +1362,7 @@ router.post("/signup", async (c) => {
     }
   });
 
-  router.put("/arrivals/:id", async (c) => {
+  router.put("/arrivals/:id", requireAdmin, async (c) => {
     try {
       const id = c.req.param("id");
       const body = await c.req.json();
@@ -1228,7 +1378,7 @@ router.post("/signup", async (c) => {
     }
   });
 
-  router.delete("/arrivals/:id", async (c) => {
+  router.delete("/arrivals/:id", requireAdmin, async (c) => {
     try {
       const id = c.req.param("id");
       let arrivals: any[] = (await kv.get("arrivals:list")) || [];
@@ -1535,6 +1685,72 @@ router.post("/signup", async (c) => {
     } catch (e: any) {
       return c.json({ error: "Désinscription impossible pour le moment" }, 500);
     }
+  });
+
+  // Envoi d'une alerte aux inscrits (admin)
+  router.post("/admin/alerts/send", async (c) => {
+    try {
+      if (!RESEND_API_KEY) return c.json({ error: "Service e-mail non configuré" }, 500);
+      const b = await c.req.json();
+      const subject = String(b.subject || "").trim().slice(0, 150);
+      const message = String(b.message || "").trim().slice(0, 5000);
+      const interest = String(b.interest || "all");
+      const ctaUrl = /^https:\/\/(www\.)?supermalin\.fr(\/|$)/.test(String(b.ctaUrl || "")) ? String(b.ctaUrl) : "https://supermalin.fr/nouveaux-arrivages";
+      const ctaLabel = String(b.ctaLabel || "Voir les bonnes affaires").slice(0, 60);
+      if (!subject || !message) return c.json({ error: "Objet et message requis" }, 400);
+
+      const list: any[] = (await kv.get("alerts:subscribers")) || [];
+      let recipients = list.filter((s) => !s.unsubscribedAt && (interest === "all" || (s.interests || []).includes(interest)));
+      if (b.test) {
+        const token = c.req.header("Authorization")?.replace("Bearer ", "").trim() || "";
+        const { data: { user } } = await supabase.auth.getUser(token);
+        recipients = [{ email: user?.email, firstName: "Test", token: "test" }];
+      }
+      if (recipients.length === 0) return c.json({ error: "Aucun inscrit ne correspond" }, 400);
+
+      const body = escapeHtml(message).replace(/\n/g, "<br/>");
+      const build = (r: any) => ({
+        from: "SuperMalin <contact@supermalin.fr>",
+        to: [r.email],
+        subject,
+        headers: { "List-Unsubscribe": `<https://supermalin.fr/desinscription?token=${r.token}>` },
+        html: `
+          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+            <div style="background: linear-gradient(135deg, #ea580c, #f59e0b); padding: 24px; border-radius: 12px 12px 0 0;">
+              <h2 style="color: white; margin: 0;">${escapeHtml(subject)}</h2>
+            </div>
+            <div style="background: #fff; padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 12px 12px; color:#374151; line-height:1.6;">
+              <p>Bonjour${r.firstName ? " " + escapeHtml(r.firstName) : ""},</p>
+              <p>${body}</p>
+              <p style="text-align:center;margin:28px 0;">
+                <a href="${ctaUrl}" style="background:#ea580c;color:#fff;text-decoration:none;padding:14px 24px;border-radius:10px;font-weight:bold;">${escapeHtml(ctaLabel)}</a>
+              </p>
+              <p style="color:#9ca3af;font-size:12px;margin-top:24px;">Vous recevez cet e-mail car vous êtes inscrit aux alertes SuperMalin. <a href="https://supermalin.fr/desinscription?token=${r.token}" style="color:#9ca3af;">Se désinscrire</a></p>
+            </div>
+          </div>`,
+      });
+
+      let sent = 0;
+      for (let i = 0; i < recipients.length; i += 100) {
+        const chunk = recipients.slice(i, i + 100).map(build);
+        const { error } = await resend.batch.send(chunk);
+        if (error) throw new Error(error.message);
+        sent += chunk.length;
+      }
+      if (!b.test) {
+        const campaigns: any[] = (await kv.get("alerts:campaigns")) || [];
+        campaigns.unshift({ id: crypto.randomUUID(), subject, interest, sent, sentAt: new Date().toISOString() });
+        await kv.set("alerts:campaigns", campaigns.slice(0, 100));
+      }
+      return c.json({ success: true, sent });
+    } catch (e: any) {
+      console.error("Alert send error:", e);
+      return c.json({ error: `Envoi impossible : ${e.message}` }, 500);
+    }
+  });
+
+  router.get("/admin/alerts/campaigns", async (c) => {
+    return c.json((await kv.get("alerts:campaigns")) || []);
   });
 
   // Liste des inscrits (admin)

@@ -51,7 +51,7 @@ export const AdminLoginPage: React.FC = () => {
       // 2. Vérifier le rôle admin dans le profil
       const response = await fetch(`${API_URL}/profile/${authData.user.id}`, {
         headers: {
-          'Authorization': `Bearer ${publicAnonKey}`
+          'Authorization': `Bearer ${authData.session.access_token}`
         }
       });
 

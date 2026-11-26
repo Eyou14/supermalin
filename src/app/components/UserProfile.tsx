@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import { jsPDF } from 'jspdf';
 import { CollaborativeSellingDashboard } from './CollaborativeSellingDashboard';
 import { projectId, publicAnonKey } from 'utils/supabase/info';
+import { authHeader } from '../services/auth';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 
@@ -113,7 +114,7 @@ export const UserProfile = ({
     try {
       setIsLoadingTransactions(true);
       const response = await fetch(`${API_URL}/transactions?userId=${user.id}`, {
-        headers: { Authorization: `Bearer ${publicAnonKey}` },
+        headers: { Authorization: await authHeader() },
       });
 
       if (response.ok) {
@@ -131,7 +132,7 @@ export const UserProfile = ({
     try {
       setIsLoadingOrders(true);
       const response = await fetch(`${API_URL}/orders?userId=${user.id}`, {
-        headers: { Authorization: `Bearer ${publicAnonKey}` },
+        headers: { Authorization: await authHeader() },
       });
 
       if (response.ok) {
@@ -259,7 +260,7 @@ export const UserProfile = ({
       const response = await fetch(`${API_URL}/profile/${user.id}/avatar`, {
         method: 'POST',
         headers: {
-          'Authorization': `Bearer ${publicAnonKey}`,
+          'Authorization': await authHeader(),
         },
         body: formData,
       });

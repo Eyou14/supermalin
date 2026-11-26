@@ -197,7 +197,7 @@ export const Hero = ({ onNavigate }: { onNavigate: (page: string) => void }) => 
                     <Package size={16} className="text-orange-600" />
                   </div>
                   <div>
-                    <p className="text-[9px] text-gray-400 font-bold uppercase tracking-widest">Dernier lot</p>
+                    <p className="text-[9px] text-gray-400 font-bold uppercase tracking-widest">À la une</p>
                     <p className="text-sm font-black">{banner.message2}</p>
                   </div>
                 </motion.div>
