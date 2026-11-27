@@ -6,8 +6,37 @@ export const API_URL = `https://${projectId}.supabase.co/functions/v1/make-serve
 
 /** Tarifs du service « Lots à saisir » — à ajuster ici, ils sont repris partout sur le site. */
 export const SERVICE_PRICING = {
-  commissionPct: 10, // commission SuperMalin sur le prix d'adjudication
-  commissionMin: 49, // minimum par lot, en euros
+  // Commission dégressive par tranches : plus le lot est gros, plus le taux baisse. À garder identique au serveur.
+  tiers: [
+    { upTo: 500, pct: 12 },
+    { upTo: 2000, pct: 8 },
+    { upTo: Infinity, pct: 5 },
+  ],
+  commissionMin: 39, // minimum par lot, en euros
+  minBid: 250, // enchère maximum minimale acceptée
+  holdMaxDays: 5, // carte réservée (sans débit) si la vente se clôture dans ce délai
+};
+
+/** Commission SuperMalin (tranches marginales, minimum appliqué). */
+export const commissionFor = (bid: number) => {
+  if (!(bid > 0)) return 0;
+  let total = 0;
+  let prev = 0;
+  for (const t of SERVICE_PRICING.tiers) {
+    if (bid > prev) total += ((Math.min(bid, t.upTo) - prev) * t.pct) / 100;
+    prev = t.upTo;
+  }
+  return Math.max(SERVICE_PRICING.commissionMin, Math.round(total * 100) / 100);
+};
+
+/** Texte court des tarifs, repris sur la page des lots. */
+export const PRICING_SUMMARY = `${SERVICE_PRICING.tiers[0].pct} % jusqu’à ${SERVICE_PRICING.tiers[0].upTo} €, ${SERVICE_PRICING.tiers[1].pct} % de ${SERVICE_PRICING.tiers[0].upTo} à ${SERVICE_PRICING.tiers[1].upTo} €, puis ${SERVICE_PRICING.tiers[2].pct} % au-delà (minimum ${SERVICE_PRICING.commissionMin} €)`;
+
+/** La carte peut être réservée sans débit seulement si la vente se clôture bientôt (réservation valable 7 jours). */
+export const canHold = (lot: Pick<CuratedLot, 'closesAt'>) => {
+  if (!lot.closesAt) return false;
+  const ms = new Date(lot.closesAt).getTime() - Date.now();
+  return ms > 0 && ms <= SERVICE_PRICING.holdMaxDays * 86400000;
 };
 
 export const PLATFORMS = ['Troostwijk', 'Vavato', 'Auctim', 'Surplex', 'Autre'] as const;
@@ -55,16 +84,25 @@ export type LotRequest = {
   adminNote?: string;
   finalPrice?: number | null;
   finalTotal?: number | null;
-  paymentStatus?: 'unpaid' | 'paid' | 'partially_refunded' | 'refunded';
+  paymentStatus?: 'unpaid' | 'authorized' | 'paid' | 'partially_refunded' | 'refunded' | 'released';
   amountDue?: number;
   amountPaid?: number;
   refundedAmount?: number;
   lastRefund?: { amount: number; at: string };
+  lastRelease?: { amount: number; at: string };
+  lastCapture?: { amount: number; held: number; at: string };
+  heldAmount?: number;
+  releasedAmount?: number;
   createdAt: string;
 };
 
+/** Montant réglé ou réservé : nous pouvons enchérir. */
 export const isPaid = (r: Pick<LotRequest, 'paymentStatus'>) =>
-  r.paymentStatus === 'paid' || r.paymentStatus === 'partially_refunded' || r.paymentStatus === 'refunded';
+  r.paymentStatus === 'paid' || r.paymentStatus === 'partially_refunded' || r.paymentStatus === 'refunded' ||
+  r.paymentStatus === 'authorized' || r.paymentStatus === 'released';
+
+/** Carte réservée : rien n’est encore débité. */
+export const isHeld = (r: Pick<LotRequest, 'paymentStatus'>) => r.paymentStatus === 'authorized';
 
 export const REQUEST_STATUS: Record<LotRequest['status'], { label: string; className: string }> = {
   pending: { label: 'En cours d’étude', className: 'bg-yellow-100 text-yellow-800' },
@@ -80,9 +118,9 @@ export const REQUEST_STATUS: Record<LotRequest['status'], { label: string; class
 export const estimateTotal = (maxBid: number, lot: Pick<CuratedLot, 'buyerPremiumPct' | 'logisticsEstimate'>) => {
   const bid = Math.max(0, maxBid || 0);
   const premium = Math.round(bid * (lot.buyerPremiumPct ?? 19)) / 100;
-  const commission = bid > 0 ? Math.max(SERVICE_PRICING.commissionMin, Math.round(bid * SERVICE_PRICING.commissionPct) / 100) : 0;
+  const commission = commissionFor(bid);
   const logistics = lot.logisticsEstimate ?? 0;
-  return { bid, premium, commission, logistics, total: bid + premium + commission + logistics };
+  return { bid, premium, commission, logistics, total: Math.round((bid + premium + commission + logistics) * 100) / 100 };
 };
 
 export const formatEuro = (n: number) =>
@@ -121,7 +159,7 @@ export const curatedLotsApi = {
     call(`/curated-lots/${id}/requests`, { method: 'POST', body: JSON.stringify(body) }, 'user'),
   acceptCounter: (requestId: string): Promise<LotRequest> =>
     call(`/curated-lot-requests/${requestId}/accept-counter`, { method: 'POST' }, 'user'),
-  createPayment: (requestId: string): Promise<{ clientSecret: string; amount: number }> =>
+  createPayment: (requestId: string): Promise<{ clientSecret: string; amount: number; hold?: boolean }> =>
     call(`/curated-lot-requests/${requestId}/payment-intent`, { method: 'POST' }, 'user'),
   confirmPayment: (requestId: string): Promise<LotRequest> =>
     call(`/curated-lot-requests/${requestId}/confirm-payment`, { method: 'POST' }, 'user'),

@@ -1227,7 +1227,7 @@ const setupRoutes = (router: Hono) => {
           if (paymentIntent.metadata?.type === "curated_lot" && paymentIntent.metadata.requestId) {
             const reqs: any[] = (await kv.get("curated_lot_requests")) || [];
             const r = reqs.find((x) => x.id === paymentIntent.metadata.requestId);
-            if (r && markLotRequestPaid(r, paymentIntent)) await kv.set("curated_lot_requests", reqs);
+            if (r && markLotRequestPaid(r, paymentIntent)) { await kv.set("curated_lot_requests", reqs); await notifyLotPaid(r); }
           }
           
           // You can add additional order validation logic here
@@ -1235,6 +1235,17 @@ const setupRoutes = (router: Hono) => {
           
           break;
         
+        case 'payment_intent.amount_capturable_updated': {
+          // Carte réservée (pré-autorisation) : on enregistre même si le client a fermé la page
+          const held = event.data.object;
+          if (held.metadata?.type === "curated_lot" && held.metadata.requestId) {
+            const reqs: any[] = (await kv.get("curated_lot_requests")) || [];
+            const r = reqs.find((x) => x.id === held.metadata.requestId);
+            if (r && markLotRequestPaid(r, held)) { await kv.set("curated_lot_requests", reqs); await notifyLotPaid(r); }
+          }
+          break;
+        }
+
         case 'payment_intent.payment_failed':
           const failedPayment = event.data.object;
           console.error(`Payment failed: ${failedPayment.id}`);
@@ -1848,14 +1859,35 @@ router.post("/signup", async (c) => {
   };
 
   // Tarifs du service — à garder identiques à SERVICE_PRICING dans src/app/services/curatedLots.ts
-  const LOT_SERVICE = { commissionPct: 10, commissionMin: 49 };
+  // Commission dégressive : plus le lot est gros, plus le taux baisse (tranches marginales).
+  const LOT_SERVICE = {
+    tiers: [{ upTo: 500, pct: 12 }, { upTo: 2000, pct: 8 }, { upTo: Infinity, pct: 5 }],
+    commissionMin: 39,
+    minBid: 250,
+    holdMaxDays: 5, // la carte est réservée (sans débit) si la vente se clôture dans ce délai
+  };
   const round2 = (n: number) => Math.round(n * 100) / 100;
+  const commissionFor = (bid: number) => {
+    if (!(bid > 0)) return 0;
+    let total = 0, prev = 0;
+    for (const t of LOT_SERVICE.tiers) {
+      if (bid > prev) total += (Math.min(bid, t.upTo) - prev) * t.pct / 100;
+      prev = t.upTo;
+    }
+    return Math.max(LOT_SERVICE.commissionMin, round2(total));
+  };
   const lotTotal = (bid: number, lot: any) => {
     const premium = round2(bid * (lot?.buyerPremiumPct ?? 19) / 100);
-    const commission = bid > 0 ? Math.max(LOT_SERVICE.commissionMin, round2(bid * LOT_SERVICE.commissionPct / 100)) : 0;
     const logistics = Number(lot?.logisticsEstimate) || 0;
-    return round2(bid + premium + commission + logistics);
+    return round2(bid + premium + commissionFor(bid) + logistics);
   };
+  // Réservation de carte (pré-autorisation Stripe, valable 7 jours) possible seulement si la vente se clôture bientôt
+  const canHoldLot = (lot: any) => {
+    if (!lot?.closesAt) return false;
+    const ms = new Date(lot.closesAt).getTime() - Date.now();
+    return ms > 0 && ms <= LOT_SERVICE.holdMaxDays * 86400000;
+  };
+  const LOT_PAID_STATES = ["paid", "partially_refunded", "refunded", "released"];
 
   // Rembourse tout ou partie du paiement d'une demande (idempotent sur le montant déjà remboursé)
   const refundLotRequest = async (r: any, amountEuro: number) => {
@@ -1874,14 +1906,66 @@ router.post("/signup", async (c) => {
     return amount;
   };
 
+  // Paiement direct (succeeded) ou réservation de carte (requires_capture). Le passage « réservé → prélevé »
+  // ne se fait que par captureLotHold (action admin), jamais ici.
   const markLotRequestPaid = (r: any, pi: any) => {
-    if (r.paymentStatus === "paid" || r.paymentStatus === "partially_refunded" || r.paymentStatus === "refunded") return false;
-    r.paymentStatus = "paid";
+    if (LOT_PAID_STATES.includes(r.paymentStatus) || r.paymentStatus === "authorized") return false;
+    if (pi.status === "requires_capture") {
+      r.paymentStatus = "authorized";
+      r.amountPaid = round2((pi.amount_capturable ?? pi.amount) / 100);
+      r.heldAmount = r.amountPaid;
+    } else if (pi.status === "succeeded") {
+      r.paymentStatus = "paid";
+      r.amountPaid = round2(pi.amount_received / 100);
+    } else {
+      return false;
+    }
     r.paymentIntentId = pi.id;
-    r.amountPaid = round2(pi.amount_received / 100);
     r.paidAt = new Date().toISOString();
     r.updatedAt = r.paidAt;
     return true;
+  };
+
+  // Lot perdu / refusé / annulé avec carte réservée : on annule la réservation (aucun débit, aucun frais)
+  const releaseLotHold = async (r: any) => {
+    if (r.paymentStatus !== "authorized" || !r.paymentIntentId) return 0;
+    const held = Number(r.amountPaid) || 0;
+    const pi = await getStripe().paymentIntents.retrieve(r.paymentIntentId);
+    if (pi.status === "requires_capture") {
+      await getStripe().paymentIntents.cancel(r.paymentIntentId, { cancellation_reason: "requested_by_customer" });
+    }
+    r.paymentStatus = "released";
+    r.releasedAmount = held;
+    return held;
+  };
+
+  // Lot remporté avec carte réservée : on ne prélève que le total réel (le surplus réservé est libéré automatiquement)
+  const captureLotHold = async (r: any, finalTotal: number) => {
+    if (r.paymentStatus !== "authorized" || !r.paymentIntentId) return null;
+    const held = Number(r.amountPaid) || 0;
+    const pi = await getStripe().paymentIntents.retrieve(r.paymentIntentId);
+    if (pi.status !== "requires_capture") {
+      throw new Error("la réservation sur la carte n'est plus active (expirée ?). Demandez au client de régler à nouveau");
+    }
+    const amount = round2(Math.min(finalTotal, held));
+    const done = await getStripe().paymentIntents.capture(r.paymentIntentId, { amount_to_capture: Math.round(amount * 100) });
+    r.paymentStatus = "paid";
+    r.heldAmount = held;
+    r.amountPaid = round2(done.amount_received / 100);
+    return { captured: r.amountPaid, held };
+  };
+
+  const notifyLotPaid = async (r: any) => {
+    if (!RESEND_API_KEY) return;
+    const held = r.paymentStatus === "authorized";
+    try {
+      await resend.emails.send({
+        from: "SuperMalin <noreply@supermalin.fr>",
+        to: ["pierresimoneyou@gmail.com"],
+        subject: `${held ? "🔒 Carte réservée" : "💳 Payé"} — enchérir sur « ${r.lotTitle} » jusqu'à ${r.maxBid} €`,
+        html: `<p>${escapeHtml(r.name)} ${held ? "a réservé" : "a réglé"} ${r.amountPaid} €${held ? " sur sa carte (rien n'est débité tant que le lot n'est pas gagné)" : ""}.</p><p>Enchère maximum à placer : <strong>${r.maxBid} €</strong> sur « ${escapeHtml(r.lotTitle)} ».</p>${held ? "<p>Pensez à renseigner le résultat sous 48 h après la clôture : la réservation expire 7 jours après le paiement.</p>" : ""}`,
+      });
+    } catch (err) { console.warn("Paid email failed:", err); }
   };
 
   // Le lien source n'est jamais exposé publiquement
@@ -1923,8 +2007,18 @@ router.post("/signup", async (c) => {
       ? `<p>Nous vous proposons une enchère maximum de <strong>${req.counterAmount} €</strong>. Vous pouvez l'accepter en un clic sur la page du lot.</p>`
       : "";
     const note = req.adminMessage ? `<p style="background:#fff7ed;padding:12px;border-radius:8px;">${escapeHtml(req.adminMessage)}</p>` : "";
-    const pay = req.status === "accepted" && req.paymentStatus !== "paid"
-      ? `<p><strong>Dernière étape :</strong> réglez le montant maximum (${lotTotal(req.maxBid, lot)} €) sur la page du lot pour que nous puissions enchérir. Si nous ne remportons pas le lot, vous êtes intégralement remboursé ; si nous l'obtenons moins cher, nous vous remboursons la différence.</p>`
+    const settled = LOT_PAID_STATES.includes(req.paymentStatus) || req.paymentStatus === "authorized";
+    const pay = req.status === "accepted" && !settled
+      ? (canHoldLot(lot)
+        ? `<p><strong>Dernière étape :</strong> confirmez votre carte sur la page du lot. Nous <strong>réservons</strong> le montant maximum (${lotTotal(req.maxBid, lot)} €) <strong>sans le débiter</strong> : il n'est prélevé que si nous remportons le lot, et uniquement au prix réel. Lot perdu : rien n'est débité.</p>`
+        : `<p><strong>Dernière étape :</strong> réglez le montant maximum (${lotTotal(req.maxBid, lot)} €) sur la page du lot pour que nous puissions enchérir. Si nous ne remportons pas le lot, vous êtes intégralement remboursé ; si nous l'obtenons moins cher, nous vous remboursons la différence.</p>`)
+      : "";
+    const recent = (x: any) => x && x.at && Date.now() - new Date(x.at).getTime() < 60000;
+    const release = recent(req.lastRelease)
+      ? `<p>La réservation de <strong>${req.lastRelease.amount} €</strong> sur votre carte a été annulée : <strong>rien n'a été débité</strong>.</p>`
+      : "";
+    const capture = recent(req.lastCapture)
+      ? `<p>Nous avons prélevé <strong>${req.lastCapture.amount} €</strong> sur votre carte (prix réel du lot, frais et livraison compris). Le reste de la réservation (${Math.max(0, Math.round((req.lastCapture.held - req.lastCapture.amount) * 100) / 100)} €) est libéré.</p>`
       : "";
     const refund = req.lastRefund && req.lastRefund.at && Date.now() - new Date(req.lastRefund.at).getTime() < 60000
       ? `<p>Un remboursement de <strong>${req.lastRefund.amount} €</strong> a été lancé sur votre carte (délai bancaire de 5 à 10 jours).</p>`
@@ -1942,7 +2036,7 @@ router.post("/signup", async (c) => {
             <div style="background: #fff; padding: 24px; border: 1px solid #e5e7eb; border-top: none; border-radius: 0 0 12px 12px;">
               <p>Bonjour ${escapeHtml(req.name || "")},</p>
               <p>Votre demande pour le lot <strong>${escapeHtml(lot?.title || "")}</strong> (enchère maximum ${req.maxBid} €) est <strong>${escapeHtml(label)}</strong>.</p>
-              ${counter}${pay}${refund}${note}
+              ${counter}${pay}${refund}${release}${capture}${note}
               <p><a href="https://supermalin.fr/lots-a-saisir/${req.lotId}" style="color:#ea580c;font-weight:bold;">Voir le lot →</a></p>
               <p style="color:#6b7280;font-size:14px;">L'équipe SuperMalin</p>
             </div>
@@ -2003,6 +2097,9 @@ router.post("/signup", async (c) => {
       }
       const b = await c.req.json();
       const maxBid = Math.round(Number(b.maxBid));
+      if (Number.isFinite(maxBid) && maxBid > 0 && maxBid < LOT_SERVICE.minBid) {
+        return c.json({ error: `Pour ce service, l'enchère maximum minimale est de ${LOT_SERVICE.minBid} €` }, 400);
+      }
       if (!Number.isFinite(maxBid) || maxBid <= 0 || maxBid > 1000000) {
         return c.json({ error: "Enchère maximum invalide" }, 400);
       }
@@ -2089,26 +2186,29 @@ router.post("/signup", async (c) => {
       const r = reqs.find((x) => x.id === c.req.param("id") && x.userId === user.id);
       if (!r) return c.json({ error: "Demande introuvable" }, 404);
       if (r.status !== "accepted") return c.json({ error: "Cette demande n'est pas en attente de paiement" }, 400);
-      if (r.paymentStatus === "paid") return c.json({ error: "Déjà réglé" }, 400);
+      if (LOT_PAID_STATES.includes(r.paymentStatus) || r.paymentStatus === "authorized") return c.json({ error: "Déjà réglé" }, 400);
       const lots: any[] = (await kv.get("curated_lots")) || [];
       const lot = lots.find((l) => l.id === r.lotId);
       if (!lot) return c.json({ error: "Lot introuvable" }, 404);
       if (lot.closesAt && new Date(lot.closesAt).getTime() < Date.now()) return c.json({ error: "Cette enchère est terminée" }, 400);
 
       const amount = lotTotal(r.maxBid, lot); // calculé côté serveur uniquement
+      const hold = canHoldLot(lot);
       const pi = await getStripe().paymentIntents.create({
         amount: Math.round(amount * 100),
         currency: "eur",
+        ...(hold ? { capture_method: "manual" as const, payment_method_types: ["card"] } : {}),
         receipt_email: r.email || undefined,
         description: `SuperMalin — enchère max ${r.maxBid} € — ${lot.title}`.slice(0, 250),
         metadata: { type: "curated_lot", requestId: r.id, lotId: r.lotId, userId: user.id, maxBid: String(r.maxBid) },
       });
       r.paymentIntentId = pi.id;
       r.amountDue = amount;
+      r.hold = hold;
       r.paymentStatus = "unpaid";
       r.updatedAt = new Date().toISOString();
       await kv.set("curated_lot_requests", reqs);
-      return c.json({ clientSecret: pi.client_secret, amount });
+      return c.json({ clientSecret: pi.client_secret, amount, hold });
     } catch (e: any) {
       console.error("Lot payment intent error:", e);
       return c.json({ error: "Paiement indisponible pour le moment" }, 500);
@@ -2124,21 +2224,12 @@ router.post("/signup", async (c) => {
       const r = reqs.find((x) => x.id === c.req.param("id") && x.userId === user.id);
       if (!r || !r.paymentIntentId) return c.json({ error: "Demande introuvable" }, 404);
       const pi = await getStripe().paymentIntents.retrieve(r.paymentIntentId);
-      if (pi.status !== "succeeded" || pi.metadata?.requestId !== r.id) {
+      if (!["succeeded", "requires_capture"].includes(pi.status) || pi.metadata?.requestId !== r.id) {
         return c.json({ error: "Paiement non confirmé par Stripe" }, 400);
       }
       if (markLotRequestPaid(r, pi)) {
         await kv.set("curated_lot_requests", reqs);
-        if (RESEND_API_KEY) {
-          try {
-            await resend.emails.send({
-              from: "SuperMalin <noreply@supermalin.fr>",
-              to: ["pierresimoneyou@gmail.com"],
-              subject: `💳 Payé — enchérir sur « ${r.lotTitle} » jusqu'à ${r.maxBid} €`,
-              html: `<p>${escapeHtml(r.name)} a réglé ${r.amountPaid} €.</p><p>Enchère maximum à placer : <strong>${r.maxBid} €</strong> sur « ${escapeHtml(r.lotTitle)} ».</p>`,
-            });
-          } catch (err) { console.warn("Paid email failed:", err); }
-        }
+        await notifyLotPaid(r);
       }
       const { adminNote, ...rest } = r;
       return c.json(rest);
@@ -2204,14 +2295,24 @@ router.post("/signup", async (c) => {
     let refunded = 0;
     try {
       if (r.status !== previousStatus && ["lost", "refused", "cancelled"].includes(r.status)) {
-        refunded = await refundLotRequest(r, Number(r.amountPaid) || 0); // tout
+        if (r.paymentStatus === "authorized") {
+          const released = await releaseLotHold(r); // carte réservée : on annule, rien n'est débité
+          if (released > 0) r.lastRelease = { amount: released, at: new Date().toISOString() };
+        } else {
+          refunded = await refundLotRequest(r, Number(r.amountPaid) || 0); // tout
+        }
       } else if (r.status === "won" && r.finalPrice && previousStatus !== "won") {
         r.finalTotal = lotTotal(Number(r.finalPrice), lot);
-        refunded = await refundLotRequest(r, (Number(r.amountPaid) || 0) - r.finalTotal); // la différence
+        if (r.paymentStatus === "authorized") {
+          const cap = await captureLotHold(r, r.finalTotal); // on ne prélève que le total réel
+          if (cap) r.lastCapture = { amount: cap.captured, held: cap.held, at: new Date().toISOString() };
+        } else {
+          refunded = await refundLotRequest(r, (Number(r.amountPaid) || 0) - r.finalTotal); // la différence
+        }
       }
     } catch (err: any) {
       console.error("Refund error:", err);
-      return c.json({ error: `Remboursement Stripe impossible : ${err.message}. Statut non modifié.` }, 502);
+      return c.json({ error: `Opération Stripe impossible : ${err.message}. Statut non modifié.` }, 502);
     }
     if (refunded > 0) r.lastRefund = { amount: refunded, at: new Date().toISOString() };
 

@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Gavel, ShieldCheck, Truck, Undo2 } from 'lucide-react';
-import { CuratedLot, curatedLotsApi, SERVICE_PRICING } from '../services/curatedLots';
+import { CuratedLot, curatedLotsApi, PRICING_SUMMARY } from '../services/curatedLots';
 import { LotCard } from '../components/lots/LotCard';
 
 const HOW = [
   { icon: Gavel, title: 'Vous fixez votre enchère max', text: 'On valide votre budget ou on vous propose un montant plus réaliste.' },
   { icon: ShieldCheck, title: 'On enchérit pour vous', text: 'À votre place, sans jamais dépasser le maximum que vous avez fixé.' },
-  { icon: Undo2, title: 'Lot perdu = rien à payer', text: 'Si l’enchère nous échappe, vous êtes intégralement remboursé.' },
+  { icon: Undo2, title: 'Lot perdu = rien à payer', text: 'Si l’enchère nous échappe, vous ne payez rien : votre carte est libérée ou remboursée intégralement.' },
   { icon: Truck, title: 'On livre chez vous', text: 'Enlèvement sur place, transport, livraison : on s’occupe de tout.' },
 ];
 
@@ -44,8 +44,7 @@ export const LotsPage: React.FC = () => {
             ))}
           </div>
           <p className="hidden sm:block text-gray-500 text-xs mt-6">
-            Frais de service SuperMalin : {SERVICE_PRICING.commissionPct} % du prix d’adjudication (minimum {SERVICE_PRICING.commissionMin} €), plus
-            frais acheteur de la plateforme et transport, détaillés sur chaque lot.
+            Service SuperMalin, dû seulement si le lot est remporté : {PRICING_SUMMARY}. S’ajoutent les frais de la maison de vente et la livraison, détaillés sur chaque lot.
           </p>
         </div>
       </section>
@@ -85,7 +84,7 @@ export const LotsPage: React.FC = () => {
           </div>
         ))}
         <p className="text-gray-500 text-xs">
-          Frais de service : {SERVICE_PRICING.commissionPct} % du prix d’adjudication (minimum {SERVICE_PRICING.commissionMin} €), plus frais acheteur de la plateforme et transport, détaillés sur chaque lot.
+          Service SuperMalin, dû seulement si le lot est remporté : {PRICING_SUMMARY}. S’ajoutent les frais de la maison de vente et la livraison, détaillés sur chaque lot.
         </p>
       </section>
     </div>

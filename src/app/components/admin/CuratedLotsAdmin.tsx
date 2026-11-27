@@ -10,6 +10,7 @@ import {
   estimateTotal,
   formatEuro,
   isPaid,
+  isHeld,
   timeLeft,
   uploadLotImage,
 } from '../../services/curatedLots';
@@ -135,7 +136,10 @@ export const CuratedLotsAdmin: React.FC = () => {
     try {
       const updated = await curatedLotsApi.adminUpdateRequest(r.id, body);
       setRequests((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
-      const refund = updated.lastRefund && Date.now() - new Date(updated.lastRefund.at).getTime() < 60000 ? ` · ${formatEuro(updated.lastRefund.amount)} remboursés` : '';
+      const recent = (x?: { at: string }) => !!x && Date.now() - new Date(x.at).getTime() < 60000;
+      const refund = recent(updated.lastRefund) ? ` · ${formatEuro(updated.lastRefund!.amount)} remboursés`
+        : recent(updated.lastRelease) ? ` · réservation de ${formatEuro(updated.lastRelease!.amount)} annulée (rien débité)`
+        : recent(updated.lastCapture) ? ` · ${formatEuro(updated.lastCapture!.amount)} prélevés` : '';
       toast.success(`Demande : ${REQUEST_STATUS[updated.status].label}${refund} — client prévenu par e-mail`);
     } catch (e: any) {
       toast.error(e.message);
@@ -246,8 +250,8 @@ export const CuratedLotsAdmin: React.FC = () => {
                     </div>
                     <div className="text-right">
                       {isPaid(r) ? (
-                        <span className="text-xs font-black px-3 py-1 rounded-full bg-green-600 text-white mr-1.5">
-                          Payé {formatEuro(r.amountPaid || 0)}{r.refundedAmount ? ` · remb. ${formatEuro(r.refundedAmount)}` : ''}
+                        <span className={`text-xs font-black px-3 py-1 rounded-full text-white mr-1.5 ${isHeld(r) ? 'bg-sky-600' : 'bg-green-600'}`}>
+                          {isHeld(r) ? `Carte réservée ${formatEuro(r.amountPaid || 0)}` : r.paymentStatus === 'released' ? `Réservation annulée ${formatEuro(r.releasedAmount || 0)}` : `Payé ${formatEuro(r.amountPaid || 0)}`}{r.refundedAmount ? ` · remb. ${formatEuro(r.refundedAmount)}` : ''}
                         </span>
                       ) : r.status === 'accepted' ? (
                         <span className="text-xs font-black px-3 py-1 rounded-full bg-amber-100 text-amber-800 mr-1.5">En attente de paiement</span>
@@ -271,14 +275,14 @@ export const CuratedLotsAdmin: React.FC = () => {
                       <>
                         <button
                           onClick={() => {
-                            const price = Number(window.prompt('Prix d’adjudication obtenu (€) — la différence avec le maximum payé sera remboursée automatiquement :', '') || 0);
+                            const price = Number(window.prompt(isHeld(r) ? 'Prix d’adjudication obtenu (€) — nous prélèverons uniquement le total réel (le reste de la réservation est libéré) :' : 'Prix d’adjudication obtenu (€) — la différence avec le maximum payé sera remboursée automatiquement :', '') || 0);
                             if (price > 0) updateRequest(r, { status: 'won', finalPrice: price });
                           }}
                           className="bg-emerald-600 text-white px-3 py-2 rounded-xl text-xs font-bold"
                         >Lot remporté</button>
                         <button
                           onClick={() => {
-                            if (window.confirm(isPaid(r) ? `Lot perdu : rembourser intégralement ${formatEuro((r.amountPaid || 0) - (r.refundedAmount || 0))} au client ?` : 'Marquer le lot comme perdu ?')) updateRequest(r, { status: 'lost' });
+                            if (window.confirm(isHeld(r) ? `Lot perdu : annuler la réservation de ${formatEuro(r.amountPaid || 0)} (rien ne sera débité) ?` : isPaid(r) ? `Lot perdu : rembourser intégralement ${formatEuro((r.amountPaid || 0) - (r.refundedAmount || 0))} au client ?` : 'Marquer le lot comme perdu ?')) updateRequest(r, { status: 'lost' });
                           }}
                           className="bg-gray-200 text-gray-700 px-3 py-2 rounded-xl text-xs font-bold"
                         >Lot perdu</button>

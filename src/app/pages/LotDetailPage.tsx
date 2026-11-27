@@ -9,12 +9,16 @@ import {
   REQUEST_STATUS,
   SIZE_LABELS,
   SERVICE_PRICING,
+  PRICING_SUMMARY,
+  canHold,
+  isHeld,
   curatedLotsApi,
   estimateTotal,
   formatEuro,
   isPaid,
   timeLeft,
 } from '../services/curatedLots';
+import { PriceAnchor } from '../components/lots/PriceAnchor';
 import { LotPayment } from '../components/lots/LotPayment';
 
 export const LotDetailPage: React.FC = () => {
@@ -75,6 +79,7 @@ export const LotDetailPage: React.FC = () => {
     if (!isLoggedIn) { openAuth(); return; }
     const maxBid = Number(form.maxBid);
     if (!maxBid || maxBid <= 0) return toast.error('Indiquez votre enchère maximum');
+    if (maxBid < SERVICE_PRICING.minBid) return toast.error(`Pour ce service, l’enchère maximum minimale est de ${SERVICE_PRICING.minBid} €`);
     if (lot.currentBid != null && maxBid <= lot.currentBid) return toast.error('Votre maximum doit dépasser l’enchère actuelle');
     if (!form.name.trim() || !form.phone.trim() || !form.postalCode.trim()) return toast.error('Nom, téléphone et code postal requis');
     setSubmitting(true);
@@ -199,15 +204,23 @@ export const LotDetailPage: React.FC = () => {
               )}
               {isPaid(myRequest) && myRequest.status === 'accepted' && (
                 <p className="text-sm bg-green-50 text-green-800 rounded-xl p-3">
-                  Paiement de {formatEuro(myRequest.amountPaid || 0)} reçu. Nous enchérissons pour vous jusqu’à {formatEuro(myRequest.maxBid)}.
+                  {isHeld(myRequest)
+                    ? <>Carte réservée à hauteur de {formatEuro(myRequest.amountPaid || 0)} : <strong>rien n’est débité</strong> tant que nous n’avons pas remporté le lot. Nous enchérissons pour vous jusqu’à {formatEuro(myRequest.maxBid)}.</>
+                    : <>Paiement de {formatEuro(myRequest.amountPaid || 0)} reçu. Nous enchérissons pour vous jusqu’à {formatEuro(myRequest.maxBid)}.</>}
                 </p>
               )}
               {myRequest.status === 'won' && (
                 <p className="text-sm bg-emerald-50 text-emerald-800 rounded-xl p-3">
                   Lot remporté{myRequest.finalPrice ? ` à ${formatEuro(myRequest.finalPrice)}` : ''} ! Nous organisons l’enlèvement et la livraison, et vous tenons informé.
+                  {myRequest.lastCapture ? ` Prélevé sur votre carte : ${formatEuro(myRequest.lastCapture.amount)} (prix réel), le reste de la réservation est libéré.` : ''}
                   {myRequest.refundedAmount ? ` ${formatEuro(myRequest.refundedAmount)} vous ont été remboursés (différence avec votre maximum).` : ''}
                 </p>
               )}
+              {['lost', 'refused'].includes(myRequest.status) && myRequest.releasedAmount ? (
+                <p className="text-sm bg-gray-50 text-gray-700 rounded-xl p-3">
+                  La réservation de {formatEuro(myRequest.releasedAmount)} sur votre carte a été annulée : rien n’a été débité.
+                </p>
+              ) : null}
               {['lost', 'refused'].includes(myRequest.status) && myRequest.refundedAmount ? (
                 <p className="text-sm bg-gray-50 text-gray-700 rounded-xl p-3">
                   {formatEuro(myRequest.refundedAmount)} remboursés sur votre carte (délai bancaire de 5 à 10 jours).
@@ -249,13 +262,21 @@ export const LotDetailPage: React.FC = () => {
               </div>
 
               {estimate && estimate.bid > 0 && (
-                <div className="bg-gray-50 rounded-2xl p-4 text-sm space-y-1.5">
-                  <div className="flex justify-between"><span className="text-gray-600">Adjudication (au maximum)</span><span className="font-bold">{formatEuro(estimate.bid)}</span></div>
-                  <div className="flex justify-between"><span className="text-gray-600">Frais acheteur {lot.platform} ({lot.buyerPremiumPct} %)</span><span className="font-bold">{formatEuro(estimate.premium)}</span></div>
-                  <div className="flex justify-between"><span className="text-gray-600">Service SuperMalin ({SERVICE_PRICING.commissionPct} %, min. {SERVICE_PRICING.commissionMin} €)</span><span className="font-bold">{formatEuro(estimate.commission)}</span></div>
-                  <div className="flex justify-between"><span className="text-gray-600">Enlèvement & livraison (estimation)</span><span className="font-bold">{lot.logisticsEstimate != null ? formatEuro(estimate.logistics) : 'sur devis'}</span></div>
-                  <div className="flex justify-between pt-2 border-t border-gray-200 text-base"><span className="font-black">Total maximum estimé</span><span className="font-black text-orange-600">{formatEuro(estimate.total)}</span></div>
-                  <p className="text-xs text-gray-500 flex gap-1.5 pt-1"><Info size={14} className="shrink-0 mt-0.5" /> Hors TVA éventuelle. Rien à payer tant que nous n’avons pas validé votre demande ; ensuite, lot perdu = remboursement intégral, lot obtenu moins cher = différence remboursée.</p>
+                <div className="space-y-3">
+                  <div className="bg-gray-50 rounded-2xl p-4">
+                    <p className="text-xs font-black uppercase tracking-wider text-gray-400">Votre prix maximum, tout compris, livré chez vous</p>
+                    <p className="text-3xl font-black text-orange-600 mt-0.5">{formatEuro(estimate.total)}</p>
+                    <p className="text-xs text-gray-500 mt-0.5">Plafond : si l’enchère s’arrête plus bas, vous payez moins.</p>
+                  </div>
+                  <PriceAnchor lot={lot} total={estimate.total} compact />
+                  <div className="bg-gray-50 rounded-2xl p-4 text-sm space-y-1.5">
+                    <div className="flex justify-between"><span className="text-gray-600">Adjudication (au maximum)</span><span className="font-bold">{formatEuro(estimate.bid)}</span></div>
+                    <div className="flex justify-between gap-3"><span className="text-gray-600">Frais de la maison de vente {lot.platform} ({lot.buyerPremiumPct} %)<span className="block text-xs text-gray-400">Obligatoires, les mêmes en direct</span></span><span className="font-bold whitespace-nowrap">{formatEuro(estimate.premium)}</span></div>
+                    <div className="flex justify-between gap-3"><span className="text-gray-600">Service SuperMalin<span className="block text-xs text-gray-400">Dégressif : {PRICING_SUMMARY}</span></span><span className="font-bold whitespace-nowrap">{formatEuro(estimate.commission)}</span></div>
+                    <div className="flex justify-between gap-3"><span className="text-gray-600">Livraison chez vous<span className="block text-xs text-gray-400">Enlèvement et transport inclus</span></span><span className="font-bold whitespace-nowrap">{lot.logisticsEstimate != null ? formatEuro(estimate.logistics) : 'sur devis'}</span></div>
+                    <div className="flex justify-between pt-2 border-t border-gray-200 text-base"><span className="font-black">Total maximum estimé</span><span className="font-black text-orange-600">{formatEuro(estimate.total)}</span></div>
+                    <p className="text-xs text-gray-500 flex gap-1.5 pt-1"><Info size={14} className="shrink-0 mt-0.5" /> Hors TVA éventuelle. {canHold(lot) ? 'Rien n’est débité tant que nous n’avons pas remporté le lot : votre carte est seulement réservée, puis prélevée au prix réel.' : 'Lot perdu = remboursement intégral, lot obtenu moins cher = différence remboursée.'} Notre commission n’est due que si le lot est remporté.</p>
+                  </div>
                 </div>
               )}
 
