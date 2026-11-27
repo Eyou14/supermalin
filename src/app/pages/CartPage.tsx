@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { AppContext } from '../layouts/RootLayout';
 import { ShoppingCart, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { formatPrice } from '../utils/catalog';
 
 export const CartPage: React.FC = () => {
   const navigate = useNavigate();
@@ -52,7 +53,7 @@ export const CartPage: React.FC = () => {
                 <div className="flex-1">
                   <h3 className="font-bold text-lg mb-1">{item.title || item.name}</h3>
                   <p className="text-sm text-gray-600 mb-2">{item.condition}</p>
-                  <p className="text-orange-600 font-black text-xl">{item.price}€</p>
+                  <p className="text-orange-600 font-black text-xl">{formatPrice(item.price)}</p>
                 </div>
                 <button 
                   onClick={() => handleRemove(i)} 
@@ -71,7 +72,7 @@ export const CartPage: React.FC = () => {
             <div className="space-y-3 mb-6 pb-6 border-b border-gray-700">
               <div className="flex justify-between text-sm">
                 <span className="text-gray-400">Sous-total</span>
-                <span className="font-medium">{cartTotal.toFixed(2)}€</span>
+                <span className="font-medium">{formatPrice(cartTotal)}</span>
               </div>
               <div className="flex justify-between text-sm">
                 <span className="text-gray-400">Livraison</span>
@@ -81,7 +82,7 @@ export const CartPage: React.FC = () => {
             
             <div className="flex justify-between text-2xl font-black text-orange-400 mb-8">
               <span>Total</span>
-              <span>{cartTotal.toFixed(2)}€</span>
+              <span>{formatPrice(cartTotal)}</span>
             </div>
             
             <button 

@@ -23,6 +23,7 @@ import { toast } from 'sonner';
 import { useStripe, useElements, CardElement } from '@stripe/react-stripe-js';
 import { projectId, publicAnonKey } from '/utils/supabase/info';
 import { authHeader } from '../services/auth';
+import { formatPrice } from '../utils/catalog';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 interface CheckoutTunnelProps {
@@ -211,7 +212,7 @@ export const CheckoutTunnel: React.FC<CheckoutTunnelProps> = ({
           return;
         }
         if (Math.abs(Number(data.amount) - finalTotal) > 0.01) {
-          toast.info(`Montant mis à jour : ${Number(data.amount).toFixed(2)} € (prix actuels du catalogue)`);
+          toast.info(`Montant mis à jour : ${formatPrice(Number(data.amount))} (prix actuels du catalogue)`);
         }
 
         const cardElement = elements.getElement(CardElement);
@@ -305,7 +306,7 @@ export const CheckoutTunnel: React.FC<CheckoutTunnelProps> = ({
                     <div>
                       <div className="flex justify-between items-center mb-2">
                         <p className="text-sm font-black text-gray-800">
-                          Plus que <span className="text-orange-600">{amountToFreeShipping.toFixed(2)}€</span> pour la livraison offerte !
+                          Plus que <span className="text-orange-600">{formatPrice(amountToFreeShipping)}</span> pour la livraison offerte !
                         </p>
                         <span className="text-xs font-bold text-orange-600">Dès {FREE_SHIPPING_THRESHOLD}€</span>
                       </div>
@@ -364,13 +365,13 @@ export const CheckoutTunnel: React.FC<CheckoutTunnelProps> = ({
                           <div className="text-right shrink-0">
                             {opt.free && opt.basePrice > 0 ? (
                               <div>
-                                <p className="text-xs text-gray-400 line-through">{opt.basePrice.toFixed(2)}€</p>
+                                <p className="text-xs text-gray-400 line-through">{formatPrice(opt.basePrice)}</p>
                                 <p className="text-sm font-black text-green-600">GRATUIT</p>
                               </div>
                             ) : opt.price === 0 ? (
                               <p className="text-sm font-black text-green-600">GRATUIT</p>
                             ) : (
-                              <p className="text-sm font-black text-gray-900">+{opt.price.toFixed(2)}€</p>
+                              <p className="text-sm font-black text-gray-900">+{formatPrice(opt.price)}</p>
                             )}
                           </div>
                           <div className={`w-5 h-5 rounded-full border-2 shrink-0 flex items-center justify-center ${
@@ -495,7 +496,7 @@ export const CheckoutTunnel: React.FC<CheckoutTunnelProps> = ({
                           <Wallet className="text-orange-600" />
                           <div>
                             <p className="font-bold text-sm">Utiliser le portefeuille</p>
-                            <p className="text-xs text-gray-500">Solde : {safeWalletBalance.toFixed(2)}€</p>
+                            <p className="text-xs text-gray-500">Solde : {formatPrice(safeWalletBalance)}</p>
                           </div>
                        </div>
                        <button onClick={() => setUseWallet(!useWallet)} className={`w-12 h-6 rounded-full transition-colors relative ${useWallet ? 'bg-orange-600' : 'bg-gray-300'}`}>
@@ -511,7 +512,7 @@ export const CheckoutTunnel: React.FC<CheckoutTunnelProps> = ({
                           <span className="text-xl">🎉</span>
                           <div>
                             <p className="font-black text-green-800 text-sm">{appliedPromo.code}</p>
-                            <p className="text-xs text-green-600">-{appliedPromo.discount.toFixed(2)}€ appliqués</p>
+                            <p className="text-xs text-green-600">-{formatPrice(appliedPromo.discount)} appliqués</p>
                           </div>
                         </div>
                         <button
@@ -586,44 +587,44 @@ export const CheckoutTunnel: React.FC<CheckoutTunnelProps> = ({
                 {cart?.map((item, i) => (
                   <div key={i} className="flex justify-between text-sm">
                     <span className="text-gray-400 truncate w-32">{item.name}</span>
-                    <span className="font-bold">{item.price}€</span>
+                    <span className="font-bold">{formatPrice(item.price)}</span>
                   </div>
                 ))}
               </div>
               <div className="border-t border-white/10 pt-4 space-y-2 mb-8">
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-400">Sous-total</span>
-                  <span>{safeTotal.toFixed(2)}€</span>
+                  <span>{formatPrice(safeTotal)}</span>
                 </div>
                 <div className="flex justify-between text-sm">
                   <span className="text-gray-400">Livraison ({selectedShipping?.name || '—'})</span>
                   {shippingCost === 0 ? (
                     <span className="text-green-400 font-bold">Gratuite ✓</span>
                   ) : (
-                    <span>+{shippingCost.toFixed(2)}€</span>
+                    <span>+{formatPrice(shippingCost)}</span>
                   )}
                 </div>
                 {useWallet && (
                   <div className="flex justify-between text-sm text-orange-400">
                     <span>Portefeuille</span>
-                    <span>-{Math.min(safeTotal, safeWalletBalance).toFixed(2)}€</span>
+                    <span>-{formatPrice(Math.min(safeTotal, safeWalletBalance))}</span>
                   </div>
                 )}
                 {appliedPromo && (
                   <div className="flex justify-between text-sm text-green-400">
                     <span>🎉 {appliedPromo.code}</span>
-                    <span>-{appliedPromo.discount.toFixed(2)}€</span>
+                    <span>-{formatPrice(appliedPromo.discount)}</span>
                   </div>
                 )}
                 {!isFreeShipping && amountToFreeShipping > 0 && shippingCost > 0 && (
                   <div className="text-[10px] text-orange-300 pt-1 border-t border-white/5">
-                    💡 Plus que {amountToFreeShipping.toFixed(2)}€ pour la livraison offerte
+                    💡 Plus que {formatPrice(amountToFreeShipping)} pour la livraison offerte
                   </div>
                 )}
               </div>
               <div className="flex justify-between text-xl font-black mb-8">
                 <span>Total</span>
-                <span className="text-orange-500">{finalTotal.toFixed(2)}€</span>
+                <span className="text-orange-500">{formatPrice(finalTotal)}</span>
               </div>
               <button 
                 onClick={handleNext} 
@@ -635,7 +636,7 @@ export const CheckoutTunnel: React.FC<CheckoutTunnelProps> = ({
                 ) : step === 'shipping' ? (
                   <>Continuer <ChevronRight size={20} /></>
                 ) : (
-                  <>Payer {finalTotal > 0 ? `${finalTotal.toFixed(2)}€` : 'maintenant'} <ChevronRight size={20} /></>
+                  <>Payer {finalTotal > 0 ? `${formatPrice(finalTotal)}` : 'maintenant'} <ChevronRight size={20} /></>
                 )}
               </button>
             </div>
@@ -657,13 +658,13 @@ export const CheckoutTunnel: React.FC<CheckoutTunnelProps> = ({
                   {shippingCost === 0 ? (
                     <span className="text-green-600">Gratuite ✓</span>
                   ) : (
-                    `+${shippingCost.toFixed(2)}€`
+                    `+${formatPrice(shippingCost)}`
                   )}
                 </span>
               )}
             </div>
             <div className="text-right">
-              <span className="text-lg font-black text-gray-900">{finalTotal.toFixed(2)}€</span>
+              <span className="text-lg font-black text-gray-900">{formatPrice(finalTotal)}</span>
             </div>
           </div>
           <button
@@ -676,7 +677,7 @@ export const CheckoutTunnel: React.FC<CheckoutTunnelProps> = ({
             ) : step === 'shipping' ? (
               <>Continuer au paiement <ChevronRight size={20} /></>
             ) : (
-              <>Payer {finalTotal > 0 ? `${finalTotal.toFixed(2)}€` : 'maintenant'} <Lock size={16} /></>
+              <>Payer {finalTotal > 0 ? `${formatPrice(finalTotal)}` : 'maintenant'} <Lock size={16} /></>
             )}
           </button>
         </div>

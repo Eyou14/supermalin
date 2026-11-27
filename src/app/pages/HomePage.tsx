@@ -10,21 +10,10 @@ import { SiteExclusives } from '../components/home/SiteExclusives';
 import { HomeLotsSection } from '../components/home/HomeLotsSection';
 import { AlertsSignup } from '../components/home/AlertsSignup';
 import { toast } from 'sonner';
+import { inStockFirst, nonEmptyCategories } from '../utils/catalog';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 
-const categories = [
-  { name: 'Téléphonie', icon: '📱', slug: 'telephonie' },
-  { name: 'Informatique', icon: '💻', slug: 'informatique' },
-  { name: 'Audio / Vidéo', icon: '🎧', slug: 'audio-video' },
-  { name: 'Gaming', icon: '🎮', slug: 'gaming' },
-  { name: 'Maison', icon: '🏠', slug: 'maison' },
-  { name: 'Cuisine', icon: '🍳', slug: 'cuisine' },
-  { name: 'Vêtements', icon: '👕', slug: 'vetements' },
-  { name: 'Cosmétiques', icon: '💄', slug: 'cosmetiques' },
-  { name: 'Accessoires', icon: '⌚', slug: 'accessoires' },
-  { name: 'Divers Arrivages', icon: '📦', slug: 'divers' },
-];
 
 export const HomePage: React.FC = () => {
   const navigate = useNavigate();
@@ -201,7 +190,7 @@ export const HomePage: React.FC = () => {
           </div>
         ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
-          {products.slice(0, 8).map(product => (
+          {inStockFirst(products).slice(0, 8).map(product => (
             <ProductCard 
               key={product.id} 
               product={product} 
@@ -220,7 +209,7 @@ export const HomePage: React.FC = () => {
       <div className="container mx-auto px-4">
         <h2 className="text-3xl md:text-4xl font-black text-gray-900 tracking-tight mb-8">Par catégorie</h2>
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
-          {categories.map((cat) => (
+          {nonEmptyCategories(products).map((cat) => (
             <button
               key={cat.slug}
               onClick={() => navigate(`/boutique?categorie=${cat.slug}`)}

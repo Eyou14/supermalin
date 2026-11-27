@@ -115,7 +115,7 @@ export const Hero = ({ onNavigate }: { onNavigate: (page: string) => void }) => 
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.6, delay: 0.2 }}
-              className="text-gray-300 text-lg md:text-xl leading-relaxed mb-9 max-w-xl"
+              className="text-gray-300 text-base md:text-xl leading-relaxed mb-7 md:mb-9 max-w-xl"
             >
               Nous remportons des lots aux enchères professionnelles : fins de série, surplus,
               liquidations d’entreprises. On trie, on vérifie, on photographie.{" "}
@@ -126,7 +126,7 @@ export const Hero = ({ onNavigate }: { onNavigate: (page: string) => void }) => 
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: 0.3 }}
-              className="flex flex-col sm:flex-row gap-3 mb-12"
+              className="flex flex-col sm:flex-row gap-3 mb-8 md:mb-12"
             >
               <button
                 onClick={() => onNavigate('new-arrivals')}
@@ -161,8 +161,8 @@ export const Hero = ({ onNavigate }: { onNavigate: (page: string) => void }) => 
             </motion.ul>
           </div>
 
-          {/* Colonne visuelle : le parcours d'un lot */}
-          <div className="relative">
+          {/* Colonne visuelle : le parcours d'un lot (ordinateur seulement, pour raccourcir le haut de page sur mobile) */}
+          <div className="relative hidden lg:block">
             <div className="absolute -inset-6 bg-gradient-to-br from-orange-500/10 to-transparent rounded-[2.5rem] blur-2xl pointer-events-none" />
             <div className="relative space-y-4">
               {LOT_JOURNEY.map((item, idx) => (

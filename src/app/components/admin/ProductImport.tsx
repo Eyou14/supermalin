@@ -202,7 +202,7 @@ export const ProductImport: React.FC<{ onClose: () => void; onImported: () => vo
             is_new_arrival: true,
             image: r.images[0] || null,
             images: r.images,
-            tags: ['Import CSV'],
+            tags: [],
           }),
         });
         if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Erreur');

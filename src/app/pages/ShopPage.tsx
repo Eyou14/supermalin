@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useContext } from 'react';
+import { isOutOfStock, nonEmptyCategories, sameCategory } from '../utils/catalog';
 import { useNavigate, useSearchParams } from 'react-router';
 import { ProductCard, Product } from '../components/ProductCard';
 import { MOCK_PRODUCTS } from '../mockData';
@@ -115,8 +116,9 @@ export const ShopPage: React.FC = () => {
 
   const filteredProducts = products.filter(p => {
     if (selectedType && p.type !== selectedType) return false;
-    if (selectedCategory && p.category?.toLowerCase() !== selectedCategory.toLowerCase()) return false;
-    if (selectedCondition && p.condition !== selectedCondition) return false;
+    if (selectedCategory && !sameCategory(p.category || '', selectedCategory)) return false;
+    // « Neuf » couvre aussi « Neuf scellé » et « Neuf ouvert »
+    if (selectedCondition && !(p.condition || '').toLowerCase().startsWith(selectedCondition.toLowerCase())) return false;
     if (p.price < priceRange[0] || p.price > priceRange[1]) return false;
     if (inStockOnly && (!p.stock || p.stock === 0)) return false;
     if (searchQuery.trim()) {
@@ -129,7 +131,10 @@ export const ShopPage: React.FC = () => {
     return true;
   });
 
+  // Produits disponibles d'abord, ruptures en fin de liste, quel que soit le tri choisi
   const sortedProducts = [...filteredProducts].sort((a, b) => {
+    const stockOrder = Number(isOutOfStock(a)) - Number(isOutOfStock(b));
+    if (stockOrder !== 0) return stockOrder;
     switch (sortBy) {
       case 'price-asc':
         return a.price - b.price;
@@ -212,7 +217,7 @@ export const ShopPage: React.FC = () => {
           <p className="text-gray-500 text-sm">
             {searchQuery.trim()
               ? <>{sortedProducts.length} résultat{sortedProducts.length !== 1 ? 's' : ''} pour <span className="font-bold text-gray-800">« {searchQuery} »</span></>
-              : <>{sortedProducts.length} produit{sortedProducts.length !== 1 ? 's' : ''} disponible{sortedProducts.length !== 1 ? 's' : ''}</>
+              : (() => { const n = sortedProducts.filter((p) => !isOutOfStock(p)).length; return <>{n} produit{n !== 1 ? 's' : ''} disponible{n !== 1 ? 's' : ''}</>; })()
             }
           </p>
         </div>
@@ -301,7 +306,7 @@ export const ShopPage: React.FC = () => {
           <div className="mb-6">
             <h3 className="font-bold mb-3">Catégorie</h3>
             <div className="space-y-2">
-              {categories.map((cat) => (
+              {categories.filter((cat) => !cat.slug || cat.slug === selectedCategory || nonEmptyCategories(products).some((c) => c.slug === cat.slug)).map((cat) => (
                 <button
                   key={cat.slug}
                   onClick={() => {

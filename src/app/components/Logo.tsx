@@ -75,7 +75,7 @@ export const Logo = ({ className = "w-10 h-10", iconOnly = false, light = false 
             Super<span className="text-orange-600">Malin</span>
           </span>
           <span className={`text-[8px] font-bold uppercase tracking-[0.2em] group-hover:text-orange-500 transition-colors ${light ? 'text-gray-400' : 'text-gray-500'}`}>
-            Déstockage Multi-Catégories
+            Liquidations à prix malins
           </span>
         </div>
       )}

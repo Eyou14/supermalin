@@ -33,7 +33,8 @@ export const LotsPage: React.FC = () => {
             Chaque semaine, nous repérons les meilleurs lots dans les ventes de liquidation européennes. Choisissez,
             fixez votre budget, on s’occupe du reste.
           </p>
-          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-10">
+          {/* Sur mobile, les lots passent avant les explications (reprises plus bas) */}
+          <div className="hidden sm:grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-10">
             {HOW.map((h) => (
               <div key={h.title} className="bg-white/[0.06] border border-white/10 rounded-2xl p-5">
                 <h.icon size={20} className="text-orange-400 mb-3" />
@@ -42,7 +43,7 @@ export const LotsPage: React.FC = () => {
               </div>
             ))}
           </div>
-          <p className="text-gray-500 text-xs mt-6">
+          <p className="hidden sm:block text-gray-500 text-xs mt-6">
             Frais de service SuperMalin : {SERVICE_PRICING.commissionPct} % du prix d’adjudication (minimum {SERVICE_PRICING.commissionMin} €), plus
             frais acheteur de la plateforme et transport, détaillés sur chaque lot.
           </p>
@@ -70,6 +71,22 @@ export const LotsPage: React.FC = () => {
             ))}
           </div>
         )}
+      </section>
+
+      <section className="sm:hidden container mx-auto px-4 pt-10 space-y-3">
+        <p className="font-black text-lg">Comment ça marche</p>
+        {HOW.map((h) => (
+          <div key={h.title} className="flex gap-3 bg-gray-50 rounded-2xl p-4">
+            <h.icon size={20} className="text-orange-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-gray-900">{h.title}</p>
+              <p className="text-gray-600 text-sm">{h.text}</p>
+            </div>
+          </div>
+        ))}
+        <p className="text-gray-500 text-xs">
+          Frais de service : {SERVICE_PRICING.commissionPct} % du prix d’adjudication (minimum {SERVICE_PRICING.commissionMin} €), plus frais acheteur de la plateforme et transport, détaillés sur chaque lot.
+        </p>
       </section>
     </div>
   );

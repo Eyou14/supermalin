@@ -18,6 +18,7 @@ import {
   History
 } from 'lucide-react';
 import { Product } from './ProductCard';
+import { formatPrice } from '../utils/catalog';
 import { ImageWithFallback } from './figma/ImageWithFallback';
 import { toast } from 'sonner';
 import confetti from 'canvas-confetti';
@@ -97,7 +98,7 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
   const handleBidSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (bidAmount < (product.currentBid || product.price) + minIncrement) {
-      toast.error(`L'enchère doit être d'au moins ${((product.currentBid || product.price) + minIncrement).toLocaleString('fr-FR')}€.`);
+      toast.error(`L'enchère doit être d'au moins ${formatPrice((product.currentBid || product.price) + minIncrement)}.`);
       return;
     }
 
@@ -205,18 +206,23 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
 
           <div className="bg-white rounded-[2.5rem] border border-gray-100 p-8 space-y-8">
             <div>
-              <h2 className="text-xl font-black text-gray-900 mb-4">Description de l'expert</h2>
-              <p className="text-gray-600 leading-relaxed">
-                Ce {productTitle} a été soigneusement inspecté par nos techniciens.{' '}
-                {product.tested
-                  ? 'Toutes les fonctionnalités ont été testées et sont 100% opérationnelles.'
-                  : "Produit vendu en l'état."}
-              </p>
+              <h2 className="text-xl font-black text-gray-900 mb-4">Description</h2>
+              {product.description ? (
+                <p className="text-gray-600 leading-relaxed whitespace-pre-line">{product.description}</p>
+              ) : (
+                <p className="text-gray-500 leading-relaxed">
+                  Article issu d’un lot de déstockage, photographié tel quel. L’état indiqué ci-dessous est celui constaté à la réception.
+                  Une question sur cet article ? Écrivez-nous depuis la page Contact.
+                </p>
+              )}
+              {product.tested && (
+                <p className="text-green-700 font-bold text-sm mt-3">Fonctionnement testé avant mise en vente.</p>
+              )}
               <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="flex items-center gap-3 p-4 bg-gray-50 rounded-2xl">
                   <ShieldCheck className="text-green-600" size={24} />
                   <div>
-                    <p className="text-[10px] font-black uppercase text-gray-400">État certifié</p>
+                    <p className="text-[10px] font-black uppercase text-gray-400">État constaté</p>
                     <p className="text-sm font-bold text-gray-900">{product.condition}</p>
                   </div>
                 </div>
@@ -278,7 +284,7 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
                           Enchère actuelle
                         </p>
                         <div className="text-4xl font-black text-gray-900">
-                          {product.currentBid?.toLocaleString('fr-FR')}€
+                          {formatPrice(product.currentBid)}
                         </div>
                         <button
                           onClick={() => setShowHistory(!showHistory)}
@@ -325,7 +331,7 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
                           </button>
                         </div>
                         <p className="text-[10px] text-gray-400 text-center font-bold uppercase">
-                          Mise minimale : {((product.currentBid || product.price) + minIncrement).toLocaleString('fr-FR')}€
+                          Mise minimale : {formatPrice((product.currentBid || product.price) + minIncrement)}
                         </p>
                       </form>
                     )}
@@ -353,7 +359,7 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
                             </p>
                             <h3 className="text-xl font-black">Achat Immédiat</h3>
                             <p className="text-3xl font-black mt-1 text-orange-400">
-                              {buyNowPrice.toLocaleString('fr-FR')}€
+                              {formatPrice(buyNowPrice)}
                             </p>
                           </div>
                           <button
@@ -369,23 +375,15 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
                 </div>
               ) : (
                 <div className="space-y-6">
-                  <div className="flex items-baseline gap-3">
+                  <div>
                     <span className="text-4xl font-black text-gray-900">
-                      {product.price.toLocaleString('fr-FR')}€
+                      {formatPrice(product.price)}
                     </span>
-                    {product.originalPrice && (
-                      <span className="text-xl text-gray-400 line-through font-bold">
-                        {product.originalPrice.toLocaleString('fr-FR')}€
-                      </span>
-                    )}
-                    {product.originalPrice && (
-                      <span className="bg-red-50 text-red-600 px-2 py-1 rounded-lg text-xs font-black">
-                        -
-                        {Math.round(
-                          ((product.originalPrice - product.price) / product.originalPrice) * 100
-                        )}
-                        %
-                      </span>
+                    {product.originalPrice && product.originalPrice > product.price && (
+                      <p className="text-sm text-gray-500 mt-1">
+                        Prix neuf constaté : <span className="font-bold">{formatPrice(product.originalPrice)}</span>
+                        {' '}· soit {formatPrice(Math.round((product.originalPrice - product.price) * 100) / 100)} de moins que le neuf
+                      </p>
                     )}
                   </div>
 
@@ -461,7 +459,7 @@ export const ProductDetail: React.FC<ProductDetailProps> = ({
                               <span className="text-xs font-bold text-gray-900">{bid.bidder}</span>
                             </div>
                             <div className="text-right">
-                              <p className="text-xs font-black text-gray-900">{bid.amount.toLocaleString('fr-FR')}€</p>
+                              <p className="text-xs font-black text-gray-900">{formatPrice(bid.amount)}</p>
                               <p className="text-[10px] text-gray-500">
                                 {new Date(bid.createdAt).toLocaleString('fr-FR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
                               </p>

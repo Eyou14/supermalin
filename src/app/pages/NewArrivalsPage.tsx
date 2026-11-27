@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useContext } from 'react';
+import { inStockFirst } from '../utils/catalog';
 import { useNavigate } from 'react-router';
 import { ProductCard, Product } from '../components/ProductCard';
 import { MOCK_PRODUCTS } from '../mockData';
@@ -42,7 +43,7 @@ export const NewArrivalsPage: React.FC = () => {
       if (Array.isArray(data) && data.length > 0) {
         // Filtrer par is_new_arrival (flag posé dans l'admin)
         const newProducts = data.filter((p: any) => p.is_new_arrival === true);
-        setProducts(newProducts.length > 0 ? newProducts : data);
+        setProducts(inStockFirst(newProducts.length > 0 ? newProducts : data));
       } else {
         setProducts(MOCK_PRODUCTS.slice(0, 12));
       }

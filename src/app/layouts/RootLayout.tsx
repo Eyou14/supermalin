@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Outlet, useNavigate } from 'react-router';
+import { Outlet, useLocation, useNavigate } from 'react-router';
 import { Header } from '../components/Header';
 import { Footer } from '../components/Footer';
 import { AuthModal } from '../components/AuthModal';
-import { ChatWidget } from '../components/ChatWidget';
+import { ContactBubble } from '../components/ContactBubble';
 import { DevTools } from '../components/DevTools';
 import { DevBanner } from '../components/DevBanner';
 import { Toaster } from 'sonner';
@@ -34,6 +34,15 @@ export interface AppContextType {
 }
 
 export const AppContext = React.createContext<AppContextType>({} as AppContextType);
+
+// Chaque changement de page repart en haut (sauf lien vers une ancre, ex. /#alertes)
+const ScrollToTop = () => {
+  const { pathname, hash } = useLocation();
+  React.useEffect(() => {
+    if (!hash) window.scrollTo(0, 0);
+  }, [pathname]);
+  return null;
+};
 
 export const RootLayout: React.FC = () => {
   const navigate = useNavigate();
@@ -313,13 +322,14 @@ export const RootLayout: React.FC = () => {
           />
 
           <DevBanner />
+          <ScrollToTop />
 
           <main className="flex-1 pb-14 md:pb-0">
             <Outlet />
           </main>
 
           <Footer onNavigate={handleNavigate} />
-          <ChatWidget />
+          <ContactBubble />
 
           <AuthModal
             isOpen={isAuthOpen}
