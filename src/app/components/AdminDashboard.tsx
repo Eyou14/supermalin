@@ -47,6 +47,7 @@ import { CuratedLotsAdmin } from './admin/CuratedLotsAdmin';
 import { ProductImport } from './admin/ProductImport';
 import { AlertComposer } from './admin/AlertComposer';
 import { getAccessToken } from '../services/auth';
+import { InventoryTable } from './admin/InventoryTable';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 const supabaseClient = createClient(`https://${projectId}.supabase.co`, publicAnonKey);
@@ -1615,81 +1616,16 @@ export const AdminDashboard = () => {
               ))}
             </div>
           ) : (
-            <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
-              <table className="w-full text-left">
-                <thead className="bg-gray-50 border-b border-gray-100">
-                  <tr>
-                    <th className="px-6 py-4 text-[10px] font-black text-gray-400 uppercase tracking-widest">Produit</th>
-                    <th className="px-6 py-4 text-[10px] font-black text-gray-400 uppercase tracking-widest">Origine</th>
-                    <th className="px-6 py-4 text-[10px] font-black text-gray-400 uppercase tracking-widest">État</th>
-                    <th className="px-6 py-4 text-[10px] font-black text-gray-400 uppercase tracking-widest">Prix</th>
-                    <th className="px-6 py-4 text-[10px] font-black text-gray-400 uppercase tracking-widest text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-50">
-                  {inventory
-                    .filter((i) =>
-                      (i.title || i.name || '').toLowerCase().includes(searchTerm.toLowerCase())
-                    )
-                    .map((item) => {
-                      const itemImage =
-                        item.image_url ||
-                        item.image ||
-                        (item.images && item.images.length > 0 ? item.images[0] : '') ||
-                        '';
-                      const itemTitle = item.title || item.name || 'Produit';
-                      return (
-                        <tr key={item.id} className="hover:bg-gray-50/50 transition-all group">
-                          <td className="px-6 py-4">
-                            <div className="flex items-center gap-3">
-                              <img
-                                src={itemImage}
-                                className="w-10 h-10 rounded-xl object-cover bg-gray-100"
-                              />
-                              <span className="font-bold text-gray-900">{itemTitle}</span>
-                            </div>
-                          </td>
-                          <td className="px-6 py-4">
-                            {(item as any).tags?.[0] ? (
-                              <span className="inline-flex items-center gap-1 bg-blue-50 text-blue-700 text-[10px] font-black uppercase px-2 py-1 rounded-full">
-                                {(item as any).tags[0]}
-                              </span>
-                            ) : (
-                              <span className="text-gray-300 text-xs">—</span>
-                            )}
-                          </td>
-                          <td className="px-6 py-4 text-xs text-gray-600 font-medium">
-                            {item.condition || '—'}
-                          </td>
-                          <td className="px-6 py-4 font-black">
-                            {(item.type === 'auction' ? item.currentBid || item.price : item.price)?.toLocaleString()}€
-                          </td>
-                          <td className="px-6 py-4 text-right">
-                            <div className="flex items-center justify-end gap-1">
-                              <button
-                                onClick={() => {
-                                  setEditingProduct(item);
-                                  setEditExistingImages(item.images && item.images.length > 0 ? item.images : (item.image_url || item.image ? [item.image_url || item.image] : []));
-                                  setEditSelectedFiles([]);
-                                }}
-                                className="p-2 text-gray-400 hover:text-blue-600 transition-all"
-                              >
-                                <Edit3 size={18} />
-                              </button>
-                              <button
-                                onClick={() => deleteProduct(item.id)}
-                                className="p-2 text-gray-400 hover:text-red-600 transition-all"
-                              >
-                                <Trash2 size={18} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            </div>
+            <InventoryTable
+              inventory={inventory}
+              searchTerm={searchTerm}
+              onRefresh={() => fetchData()}
+              onEdit={(item) => {
+                setEditingProduct(item);
+                setEditExistingImages(item.images && item.images.length > 0 ? item.images : (item.image_url || item.image ? [item.image_url || item.image] : []));
+                setEditSelectedFiles([]);
+              }}
+            />
           )}
         </main>
       </div>

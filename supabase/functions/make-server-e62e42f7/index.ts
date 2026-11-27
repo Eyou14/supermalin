@@ -282,6 +282,72 @@ const setupRoutes = (router: Hono) => {
     return c.json({ success: true });
   });
 
+  // Actions groupées sur le catalogue (admin) : suppression ou modification de plusieurs produits
+  router.post("/admin/products/bulk", async (c) => {
+    try {
+      const { ids, action, changes = {} } = await c.req.json();
+      const list: string[] = Array.isArray(ids) ? ids.filter((x: unknown) => typeof x === "string").slice(0, 1000) : [];
+      if (list.length === 0) return c.json({ error: "Aucun produit sélectionné" }, 400);
+
+      if (action === "delete") {
+        const { error } = await supabase.from("products").delete().in("id", list);
+        if (error) throw error;
+        return c.json({ success: true, deleted: list.length });
+      }
+      if (action !== "update") return c.json({ error: "Action inconnue" }, 400);
+
+      // Champs identiques pour tous les produits
+      const common: any = { updated_at: new Date().toISOString() };
+      if (typeof changes.category === "string" && changes.category) common.category = changes.category;
+      if (typeof changes.condition === "string" && changes.condition) common.condition = changes.condition;
+      if (typeof changes.is_new_arrival === "boolean") common.is_new_arrival = changes.is_new_arrival;
+      if (typeof changes.is_featured === "boolean") common.is_featured = changes.is_featured;
+      if (typeof changes.is_active === "boolean") common.is_active = changes.is_active;
+      if (Number.isFinite(Number(changes.stock)) && changes.stock !== null && changes.stock !== "") {
+        common.stock = Math.max(0, Math.round(Number(changes.stock)));
+        if (changes.is_active === undefined) common.is_active = common.stock > 0;
+      }
+
+      const needsPerRow = changes.price || changes.addTag || changes.removeTag || changes.originalPriceFromCurrent;
+      if (!needsPerRow) {
+        const { error } = await supabase.from("products").update(common).in("id", list);
+        if (error) throw error;
+        return c.json({ success: true, updated: list.length });
+      }
+
+      // Champs calculés produit par produit (prix, tags)
+      const { data: rows, error } = await supabase.from("products").select("id, price, tags, original_price").in("id", list);
+      if (error) throw error;
+      let updated = 0;
+      for (const row of rows || []) {
+        const patch: any = { ...common };
+        const current = Number(row.price) || 0;
+        if (changes.price) {
+          const v = Number(changes.price.value);
+          if (Number.isFinite(v)) {
+            let next = current;
+            if (changes.price.mode === "set") next = v;
+            else if (changes.price.mode === "percent") next = current * (1 + v / 100);
+            else if (changes.price.mode === "amount") next = current + v;
+            next = Math.max(0.5, Math.round(next * 100) / 100);
+            if (changes.originalPriceFromCurrent && next < current && !row.original_price) patch.original_price = current;
+            patch.price = next;
+          }
+        }
+        let tags: string[] = Array.isArray(row.tags) ? [...row.tags] : [];
+        if (typeof changes.addTag === "string" && changes.addTag.trim() && !tags.includes(changes.addTag.trim())) tags.push(changes.addTag.trim().slice(0, 40));
+        if (typeof changes.removeTag === "string" && changes.removeTag.trim()) tags = tags.filter((t) => t !== changes.removeTag.trim());
+        if (changes.addTag || changes.removeTag) patch.tags = tags;
+        const { error: upErr } = await supabase.from("products").update(patch).eq("id", row.id);
+        if (!upErr) updated++;
+      }
+      return c.json({ success: true, updated });
+    } catch (e: any) {
+      console.error("Bulk products error:", e);
+      return c.json({ error: e.message || "Action groupée impossible" }, 500);
+    }
+  });
+
   // ── Enchères ─────────────────────────────────────────────────────────────
 
   const toAuctionView = (a: any, product?: any) => ({
