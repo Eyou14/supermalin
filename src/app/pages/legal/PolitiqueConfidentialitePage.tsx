@@ -1,6 +1,8 @@
 import React from 'react';
+import { useSeo } from '../../utils/seo';
 
 export const PolitiqueConfidentialitePage: React.FC = () => {
+  useSeo({ title: 'Politique de confidentialité', path: '/politique-confidentialite' });
   return (
     <div className="container mx-auto px-4 py-12 max-w-4xl">
       <h1 className="text-4xl font-black mb-2">Politique de Confidentialité</h1>

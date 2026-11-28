@@ -5,10 +5,12 @@ import { toast } from 'sonner';
 import { projectId, publicAnonKey } from '/utils/supabase/info';
 import { AppContext } from '../layouts/RootLayout';
 import { supabase } from '/src/utils/supabase/client';
+import { useSeo } from '../utils/seo';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 
 export const AdminLoginPage: React.FC = () => {
+  useSeo({ title: 'Connexion', noindex: true });
   const navigate = useNavigate();
   const { isAdmin, user } = useContext(AppContext);
   const [email, setEmail] = useState('');

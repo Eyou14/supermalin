@@ -11,11 +11,13 @@ import { HomeLotsSection } from '../components/home/HomeLotsSection';
 import { AlertsSignup } from '../components/home/AlertsSignup';
 import { toast } from 'sonner';
 import { inStockFirst, nonEmptyCategories } from '../utils/catalog';
+import { useSeo, organizationJsonLd } from '../utils/seo';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 
 
 export const HomePage: React.FC = () => {
+  useSeo({ path: '/', jsonLd: organizationJsonLd });
   const navigate = useNavigate();
   const { addToCart, wishlist, toggleWishlist, isAdmin } = useContext(AppContext);
   const [products, setProducts] = useState<Product[]>(() => {

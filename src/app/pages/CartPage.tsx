@@ -4,8 +4,10 @@ import { AppContext } from '../layouts/RootLayout';
 import { ShoppingCart, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatPrice } from '../utils/catalog';
+import { useSeo } from '../utils/seo';
 
 export const CartPage: React.FC = () => {
+  useSeo({ title: 'Panier', noindex: true });
   const navigate = useNavigate();
   const { cart, removeFromCart } = useContext(AppContext);
 

@@ -3,8 +3,10 @@ import { useNavigate } from 'react-router';
 import { AppContext } from '../layouts/RootLayout';
 import { UserProfile } from '../components/UserProfile';
 import { supabase } from '/src/utils/supabase/client';
+import { useSeo } from '../utils/seo';
 
 export const ProfilePage: React.FC = () => {
+  useSeo({ title: 'Mon compte', noindex: true });
   const navigate = useNavigate();
   const { user, userProfile, updateUserProfile } = useContext(AppContext);
 

@@ -7,6 +7,8 @@ import { AppContext } from '../layouts/RootLayout';
 import { projectId, publicAnonKey } from '/utils/supabase/info';
 import { supabase } from '/src/utils/supabase/client';
 import { toast } from 'sonner';
+import { useSeo, productJsonLd } from '../utils/seo';
+import { formatPrice, isOutOfStock } from '../utils/catalog';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 
@@ -17,6 +19,22 @@ export const ProductDetailPage: React.FC = () => {
   const [product, setProduct] = useState<Product | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [bidHistory, setBidHistory] = useState<BidHistoryItem[]>([]);
+  const pd: any = product;
+  useSeo(product ? {
+    title: pd.name || pd.title || 'Produit',
+    description: pd.description || `${pd.name || pd.title} en liquidation à ${formatPrice(pd.price)}. État : ${pd.condition || 'voir la fiche'}. Livraison offerte dès 50 €.`,
+    image: (pd.images && pd.images[0]) || pd.image_url || pd.image,
+    path: `/boutique/${id}`,
+    jsonLd: productJsonLd({
+      name: pd.name || pd.title,
+      description: pd.description,
+      images: (pd.images && pd.images.length ? pd.images : [pd.image_url || pd.image]).filter(Boolean),
+      price: Number(pd.price) || 0,
+      condition: pd.condition,
+      inStock: !isOutOfStock(pd),
+      url: `https://supermalin.fr/boutique/${id}`,
+    }),
+  } : { title: 'Produit', path: `/boutique/${id}` });
 
   const fetchBidHistory = useCallback(async (auctionId: string) => {
     try {

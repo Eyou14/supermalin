@@ -7,10 +7,12 @@ import { AppContext } from '../layouts/RootLayout';
 import { projectId, publicAnonKey } from '/utils/supabase/info';
 import { Package, TrendingUp } from 'lucide-react';
 import { toast } from 'sonner';
+import { useSeo } from '../utils/seo';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 
 export const NewArrivalsPage: React.FC = () => {
+  useSeo({ title: 'Nouveaux arrivages', description: 'Les derniers arrivages de liquidation, ajoutés chaque semaine : à saisir avant tout le monde.', path: '/nouveaux-arrivages' });
   const navigate = useNavigate();
   const { addToCart, wishlist, toggleWishlist } = useContext(AppContext);
   

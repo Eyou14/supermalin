@@ -3,8 +3,10 @@ import { Link } from 'react-router';
 import { Mail, ArrowLeft, CheckCircle } from 'lucide-react';
 import { supabase } from '/src/utils/supabase/client';
 import { toast } from 'sonner';
+import { useSeo } from '../utils/seo';
 
 export const ForgotPasswordPage: React.FC = () => {
+  useSeo({ title: 'Mot de passe oublié', noindex: true });
   const [email, setEmail] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [emailSent, setEmailSent] = useState(false);

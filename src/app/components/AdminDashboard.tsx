@@ -48,6 +48,7 @@ import { ProductImport } from './admin/ProductImport';
 import { AlertComposer } from './admin/AlertComposer';
 import { getAccessToken } from '../services/auth';
 import { InventoryTable } from './admin/InventoryTable';
+import { optimizeImage } from '../utils/image';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 const supabaseClient = createClient(`https://${projectId}.supabase.co`, publicAnonKey);
@@ -427,8 +428,9 @@ export const AdminDashboard = () => {
       let imageUrls: string[] = [];
 
       // Upload images vers Supabase Storage
-      for (const file of selectedFiles) {
-        const fileName = `${Date.now()}-${sanitizeFileName(file.name)}`;
+      for (const original of selectedFiles) {
+        const file = await optimizeImage(original);
+        const fileName = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}-${sanitizeFileName(file.name)}`;
 
         const { error } = await supabaseClient.storage
           .from(STORAGE_BUCKET)
@@ -525,7 +527,8 @@ export const AdminDashboard = () => {
 
       // Upload new files
       const newImageUrls: string[] = [];
-      for (const file of editSelectedFiles) {
+      for (const original of editSelectedFiles) {
+        const file = await optimizeImage(original);
         const fileName = `${Date.now()}-${Math.random().toString(36).slice(2)}-${sanitizeFileName(file.name)}`;
         const { error } = await supabaseClient.storage.from(STORAGE_BUCKET).upload(fileName, file);
         if (error) throw new Error(`Échec upload: ${error.message}`);
@@ -1434,7 +1437,10 @@ export const AdminDashboard = () => {
                   <p className="text-3xl font-black text-gray-900">{alertSubscribers.filter((s) => !s.unsubscribedAt).length}</p>
                   <p className="text-sm text-gray-400 font-bold">inscrits actifs aux alertes</p>
                 </div>
-                <div className="flex gap-3 text-xs font-bold">
+                <div className="flex flex-wrap gap-3 text-xs font-bold">
+                  {Object.entries(alertSubscribers.filter((s) => !s.unsubscribedAt).reduce((acc: Record<string, number>, s) => { const k = s.source || 'direct'; acc[k] = (acc[k] || 0) + 1; return acc; }, {})).map(([k, n]) => (
+                    <span key={`src-${k}`} className="bg-sky-50 text-sky-700 px-3 py-1.5 rounded-full">source {k} : {n as number}</span>
+                  ))}
                   {['arrivages', 'encheres', 'achat-assiste'].map((k) => (
                     <span key={k} className="bg-orange-50 text-orange-700 px-3 py-1.5 rounded-full">
                       {k} : {alertSubscribers.filter((s) => !s.unsubscribedAt && (s.interests || []).includes(k)).length}

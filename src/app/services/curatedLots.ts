@@ -1,6 +1,7 @@
 import { projectId, publicAnonKey } from '/utils/supabase/info';
 import { supabase } from '../../utils/supabase/client';
 import { getAccessToken } from './auth';
+import { optimizeImage } from '../utils/image';
 
 export const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 
@@ -155,7 +156,7 @@ export const curatedLotsApi = {
   list: (): Promise<CuratedLot[]> => call('/curated-lots'),
   get: (id: string): Promise<CuratedLot> => call(`/curated-lots/${id}`),
   myRequest: (id: string): Promise<LotRequest | null> => call(`/curated-lots/${id}/my-request`, {}, 'user'),
-  request: (id: string, body: { maxBid: number; name: string; phone: string; postalCode: string; message: string }): Promise<LotRequest> =>
+  request: (id: string, body: { maxBid: number; name: string; phone: string; postalCode: string; message: string; source?: string }): Promise<LotRequest> =>
     call(`/curated-lots/${id}/requests`, { method: 'POST', body: JSON.stringify(body) }, 'user'),
   acceptCounter: (requestId: string): Promise<LotRequest> =>
     call(`/curated-lot-requests/${requestId}/accept-counter`, { method: 'POST' }, 'user'),
@@ -180,8 +181,10 @@ export const curatedLotsApi = {
 export const uploadLotImage = async (file: File): Promise<string> => {
   const dot = file.name.lastIndexOf('.');
   const ext = dot > 0 ? file.name.slice(dot + 1).toLowerCase().replace(/[^a-z0-9]/g, '') : 'jpg';
-  const fileName = `lots/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
-  const { error } = await supabase.storage.from('Products').upload(fileName, file);
+  const optimized = await optimizeImage(file);
+  const finalExt = optimized.name.includes('.') ? optimized.name.split('.').pop()!.toLowerCase().replace(/[^a-z0-9]/g, '') || ext : ext;
+  const fileName = `lots/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${finalExt}`;
+  const { error } = await supabase.storage.from('Products').upload(fileName, optimized);
   if (error) throw new Error(`Échec de l’envoi de ${file.name} : ${error.message}`);
   return supabase.storage.from('Products').getPublicUrl(fileName).data.publicUrl;
 };

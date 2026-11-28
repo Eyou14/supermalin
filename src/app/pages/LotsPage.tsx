@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router';
 import { Gavel, ShieldCheck, Truck, Undo2 } from 'lucide-react';
 import { CuratedLot, curatedLotsApi, PRICING_SUMMARY } from '../services/curatedLots';
 import { LotCard } from '../components/lots/LotCard';
+import { useSeo } from '../utils/seo';
 
 const HOW = [
   { icon: Gavel, title: 'Vous fixez votre enchère max', text: 'On valide votre budget ou on vous propose un montant plus réaliste.' },
@@ -12,6 +13,7 @@ const HOW = [
 ];
 
 export const LotsPage: React.FC = () => {
+  useSeo({ title: 'Lots à saisir aux enchères en Europe', description: 'Lots de liquidation sélectionnés sur les ventes aux enchères en Belgique et aux Pays-Bas. Nous enchérissons pour vous et livrons chez vous. Lot perdu : rien à payer.', path: '/lots-a-saisir' });
   const navigate = useNavigate();
   const [lots, setLots] = useState<CuratedLot[]>([]);
   const [loading, setLoading] = useState(true);

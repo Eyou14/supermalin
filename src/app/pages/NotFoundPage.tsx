@@ -1,8 +1,10 @@
 import React from 'react';
 import { useNavigate } from 'react-router';
 import { Home, Search } from 'lucide-react';
+import { useSeo } from '../utils/seo';
 
 export const NotFoundPage: React.FC = () => {
+  useSeo({ title: 'Page introuvable', noindex: true });
   const navigate = useNavigate();
 
   return (

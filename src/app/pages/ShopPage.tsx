@@ -7,6 +7,7 @@ import { AppContext } from '../layouts/RootLayout';
 import { projectId, publicAnonKey } from '/utils/supabase/info';
 import { Filter, ChevronDown, X, Search, Gavel } from 'lucide-react';
 import { toast } from 'sonner';
+import { useSeo } from '../utils/seo';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 
@@ -33,6 +34,7 @@ const sortOptions = [
 ];
 
 export const ShopPage: React.FC = () => {
+  useSeo({ title: 'Boutique : liquidation à prix malins', description: 'Électronique, maison, cuisine, mode… des lots de liquidation européens à prix cassés, avec photos réelles et livraison offerte dès 50 €.', path: '/boutique' });
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { addToCart, wishlist, toggleWishlist } = useContext(AppContext);

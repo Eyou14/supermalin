@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /admin-login
+Disallow: /panier
+Disallow: /checkout
+Disallow: /profil
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /desinscription
+
+Sitemap: https://supermalin.fr/sitemap.xml

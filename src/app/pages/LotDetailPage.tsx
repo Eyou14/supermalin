@@ -20,6 +20,8 @@ import {
 } from '../services/curatedLots';
 import { PriceAnchor } from '../components/lots/PriceAnchor';
 import { LotPayment } from '../components/lots/LotPayment';
+import { useSeo } from '../utils/seo';
+import { getSource } from '../utils/source';
 
 export const LotDetailPage: React.FC = () => {
   const { id = '' } = useParams();
@@ -32,6 +34,12 @@ export const LotDetailPage: React.FC = () => {
   const [editing, setEditing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({ maxBid: '', name: '', phone: '', postalCode: '', message: '' });
+  useSeo(lot ? {
+    title: lot.title,
+    description: lot.whyGoodDeal || lot.description,
+    image: lot.images?.[0],
+    path: `/lots-a-saisir/${id}`,
+  } : { title: 'Lot à saisir', path: `/lots-a-saisir/${id}` });
 
   useEffect(() => {
     curatedLotsApi.get(id).then(setLot).catch(() => setLot(null)).finally(() => setLoading(false));
@@ -84,7 +92,7 @@ export const LotDetailPage: React.FC = () => {
     if (!form.name.trim() || !form.phone.trim() || !form.postalCode.trim()) return toast.error('Nom, téléphone et code postal requis');
     setSubmitting(true);
     try {
-      const saved = await curatedLotsApi.request(lot.id, { ...form, maxBid });
+      const saved = await curatedLotsApi.request(lot.id, { ...form, maxBid, source: getSource() });
       setMyRequest(saved);
       setEditing(false);
       toast.success('Demande envoyée ! Nous revenons vers vous rapidement.');

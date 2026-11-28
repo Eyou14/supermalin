@@ -1,6 +1,8 @@
 import React from 'react';
+import { useSeo } from '../../utils/seo';
 
 export const PolitiqueRetoursPage: React.FC = () => {
+  useSeo({ title: 'Retours et remboursements', path: '/politique-retours' });
   return (
     <div className="container mx-auto px-4 py-12 max-w-4xl">
       <h1 className="text-4xl font-black mb-2">Politique de Retours & Remboursements</h1>

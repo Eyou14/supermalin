@@ -2,10 +2,12 @@ import React, { useState } from 'react';
 import { Mail, Phone, MapPin, Send, MessageSquare, Clock } from 'lucide-react';
 import { toast } from 'sonner';
 import { projectId, publicAnonKey } from '/utils/supabase/info';
+import { useSeo } from '../utils/seo';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 
 export const ContactPage: React.FC = () => {
+  useSeo({ title: 'Contact', description: 'Une question sur un produit, une commande ou un lot à saisir ? Écrivez-nous ou appelez-nous.', path: '/contact' });
   const [formData, setFormData] = useState({
     name: '',
     email: '',

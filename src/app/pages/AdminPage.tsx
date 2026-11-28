@@ -3,8 +3,10 @@ import { useNavigate } from 'react-router';
 import { AppContext } from '../layouts/RootLayout';
 import { AdminDashboard } from '../components/AdminDashboard';
 import { ShieldCheck, Lock } from 'lucide-react';
+import { useSeo } from '../utils/seo';
 
 export const AdminPage: React.FC = () => {
+  useSeo({ title: 'Administration', noindex: true });
   const navigate = useNavigate();
   const { user, isAdmin, isLoggedIn } = useContext(AppContext);
 

@@ -8,8 +8,10 @@ import { toast } from 'sonner';
 import confetti from 'canvas-confetti';
 
 import { API_URL } from '/src/utils/api';
+import { useSeo } from '../utils/seo';
 
 export const CheckoutPage: React.FC = () => {
+  useSeo({ title: 'Paiement', noindex: true });
   const navigate = useNavigate();
   const { cart, clearCart, user, userProfile, walletBalance, fetchUserProfile, openAuth } = useContext(AppContext);
 

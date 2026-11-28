@@ -2,10 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { BellOff, Loader2 } from 'lucide-react';
 import { projectId, publicAnonKey } from '/utils/supabase/info';
+import { useSeo } from '../utils/seo';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 
 export const UnsubscribePage: React.FC = () => {
+  useSeo({ title: 'Désinscription', noindex: true });
   const [params] = useSearchParams();
   const token = params.get('token') || '';
   const [state, setState] = useState<'loading' | 'done' | 'error'>(token ? 'loading' : 'error');

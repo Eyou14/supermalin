@@ -5,6 +5,7 @@ import {
   CheckCircle, Euro, Shield, Clock, ArrowRight, ChevronDown
 } from "lucide-react";
 import { projectId, publicAnonKey } from "/utils/supabase/info";
+import { useSeo } from '../utils/seo';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 
@@ -26,6 +27,7 @@ const CONDITIONS = [
 ];
 
 export const DepotVentePage = () => {
+  useSeo({ title: 'Dépôt-vente : revendez vos articles', description: 'Confiez-nous vos articles : nous les vendons pour vous.', path: '/depot-vente' });
   const [step, setStep] = useState<"form" | "success">("form");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formData, setFormData] = useState({

@@ -1,6 +1,8 @@
 import React from 'react';
+import { useSeo } from '../../utils/seo';
 
 export const MentionsLegalesPage: React.FC = () => {
+  useSeo({ title: 'Mentions légales', path: '/mentions-legales' });
   return (
     <div className="container mx-auto px-4 py-12 max-w-4xl">
       <h1 className="text-4xl font-black mb-2">Mentions Légales</h1>

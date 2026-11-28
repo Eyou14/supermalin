@@ -4,8 +4,10 @@ import { Lock, Eye, EyeOff, CheckCircle, AlertCircle } from 'lucide-react';
 import { supabase } from '/src/utils/supabase/client';
 import { toast } from 'sonner';
 import { PasswordValidator, validatePassword } from '../components/PasswordValidator';
+import { useSeo } from '../utils/seo';
 
 export const ResetPasswordPage: React.FC = () => {
+  useSeo({ title: 'Nouveau mot de passe', noindex: true });
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [password, setPassword] = useState('');

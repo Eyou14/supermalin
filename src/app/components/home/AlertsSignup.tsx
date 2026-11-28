@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Bell, Check, Loader2, Mail } from 'lucide-react';
 import { toast } from 'sonner';
 import { projectId, publicAnonKey } from '/utils/supabase/info';
+import { getSource } from '../../utils/source';
 
 const API_URL = `https://${projectId}.supabase.co/functions/v1/make-server-e62e42f7`;
 
@@ -56,7 +57,7 @@ export const AlertsSignup: React.FC = () => {
       const res = await fetch(`${API_URL}/alerts/subscribe`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${publicAnonKey}` },
-        body: JSON.stringify({ email: cleanEmail, firstName: firstName.trim(), interests, website }),
+        body: JSON.stringify({ email: cleanEmail, firstName: firstName.trim(), interests, website, source: getSource() }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
